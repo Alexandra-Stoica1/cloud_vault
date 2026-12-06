@@ -4,11 +4,15 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
 from app.models import Tier, TierId, User
-from app.repositories import RefreshTokenRepository, TierRepository, UserRepository
+from app.repositories.interfaces import (
+    RefreshTokenRepositoryProtocol,
+    TierRepositoryProtocol,
+    UnitOfWork,
+    UserRepositoryProtocol,
+)
 from app.services.exceptions import (
     BusinessRuleError,
     ConflictError,
@@ -40,11 +44,18 @@ def generate_referral_code() -> str:
 
 
 class UserService:
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: UnitOfWork,
+        users: UserRepositoryProtocol,
+        tiers: TierRepositoryProtocol,
+        refresh_tokens: RefreshTokenRepositoryProtocol,
+    ) -> None:
+        """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
-        self.users = UserRepository(session)
-        self.tiers = TierRepository(session)
-        self.refresh_tokens = RefreshTokenRepository(session)
+        self.users = users
+        self.tiers = tiers
+        self.refresh_tokens = refresh_tokens
 
     def list_all(self) -> Sequence[User]:
         return self.users.get_all()

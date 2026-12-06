@@ -3,9 +3,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
 
-from app.api.deps import DbSession, get_current_admin, templates
+from app.api.container import BucketServiceDep, FileServiceDep, UserServiceDep
+from app.api.deps import get_current_admin, templates
 from app.schemas import FileViewModel
 from app.services import BucketService, FileService, ServiceError, UserService
 
@@ -23,18 +23,20 @@ def parse_folder_id(value: str) -> uuid.UUID | None:
 
 def render_form(
     request: Request,
-    session: Session,
     view: str,
     model: FileViewModel,
+    files: FileService,
+    buckets: BucketService,
+    users: UserService,
     error: str | None = None,
 ):
     # When editing, a file can only move between folders of its own bucket.
     folder_bucket_id = model.bucket_id if view == "files/edit.html" else None
     context = {
         "model": model,
-        "buckets": BucketService(session).list_all(),
-        "folders": FileService(session).list_folders(folder_bucket_id),
-        "users": UserService(session).list_all(),
+        "buckets": buckets.list_all(),
+        "folders": files.list_folders(folder_bucket_id),
+        "users": users.list_all(),
         "error": error,
     }
     return templates.TemplateResponse(
@@ -43,21 +45,29 @@ def render_form(
 
 
 @router.get("")
-def index(request: Request, session: DbSession):
-    files = FileService(session).list_all()
-    model = [FileViewModel.from_entity(file) for file in files]
+def index(request: Request, files: FileServiceDep):
+    model = [FileViewModel.from_entity(file) for file in files.list_all()]
     return templates.TemplateResponse(request, "files/index.html", {"model": model})
 
 
 @router.get("/create")
-def create(request: Request, session: DbSession):
-    return render_form(request, session, "files/create.html", FileViewModel())
+def create(
+    request: Request,
+    files: FileServiceDep,
+    buckets: BucketServiceDep,
+    users: UserServiceDep,
+):
+    return render_form(
+        request, "files/create.html", FileViewModel(), files, buckets, users
+    )
 
 
 @router.post("/create")
 def create_post(
     request: Request,
-    session: DbSession,
+    files: FileServiceDep,
+    buckets: BucketServiceDep,
+    users: UserServiceDep,
     # Parameters without a default must come first.
     bucket_id: Annotated[uuid.UUID, Form()],
     uploader_id: Annotated[uuid.UUID, Form()],
@@ -77,7 +87,7 @@ def create_post(
         is_public=is_public,
     )
     try:
-        file = FileService(session).create(
+        file = files.create(
             bucket_id=bucket_id,
             uploader_id=uploader_id,
             filename=model.filename,
@@ -87,44 +97,61 @@ def create_post(
             is_public=model.is_public,
         )
     except ServiceError as error:
-        return render_form(request, session, "files/create.html", model, error.message)
+        return render_form(
+            request,
+            "files/create.html",
+            model,
+            files,
+            buckets,
+            users,
+            error.message,
+        )
     return RedirectResponse(f"/files/{file.id}", status_code=303)
 
 
 @router.get("/{file_id}")
-def details(request: Request, file_id: uuid.UUID, session: DbSession):
-    model = FileViewModel.from_entity(FileService(session).get(file_id))
+def details(request: Request, file_id: uuid.UUID, files: FileServiceDep):
+    model = FileViewModel.from_entity(files.get(file_id))
     return templates.TemplateResponse(request, "files/details.html", {"model": model})
 
 
 @router.get("/{file_id}/edit")
-def edit(request: Request, file_id: uuid.UUID, session: DbSession):
-    model = FileViewModel.from_entity(FileService(session).get(file_id))
-    return render_form(request, session, "files/edit.html", model)
+def edit(
+    request: Request,
+    file_id: uuid.UUID,
+    files: FileServiceDep,
+    buckets: BucketServiceDep,
+    users: UserServiceDep,
+):
+    model = FileViewModel.from_entity(files.get(file_id))
+    return render_form(request, "files/edit.html", model, files, buckets, users)
 
 
 @router.post("/{file_id}/edit")
 def edit_post(
     request: Request,
     file_id: uuid.UUID,
-    session: DbSession,
+    files: FileServiceDep,
+    buckets: BucketServiceDep,
+    users: UserServiceDep,
     filename: str = Form(...),
     folder_id: str = Form(""),
     is_public: bool = Form(False),
 ):
     # Bucket, uploader and size are fixed after upload.
-    service = FileService(session)
-    model = FileViewModel.from_entity(service.get(file_id))
+    model = FileViewModel.from_entity(files.get(file_id))
     model.filename = filename.strip()
     model.folder_id = parse_folder_id(folder_id)
     model.is_public = is_public
     try:
-        service.update(
+        files.update(
             file_id,
             filename=model.filename,
             folder_id=model.folder_id,
             is_public=model.is_public,
         )
     except ServiceError as error:
-        return render_form(request, session, "files/edit.html", model, error.message)
+        return render_form(
+            request, "files/edit.html", model, files, buckets, users, error.message
+        )
     return RedirectResponse(f"/files/{file_id}", status_code=303)

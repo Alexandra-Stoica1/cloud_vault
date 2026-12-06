@@ -26,11 +26,12 @@ cloud_vault/
 │   ├── core/             settings (pydantic-settings) and security helpers
 │   ├── db/               engine, session factory, get_db dependency
 │   ├── models/           SQLAlchemy models: one file per table, plus base.py
-│   ├── repositories/     data access: database queries only
+│   ├── repositories/     data access: database queries only, interfaces.py holds their interfaces (Protocol)
 │   ├── services/         business logic: rules, quotas, points; owns commit / rollback
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
-│   │   ├── deps.py       shared FastAPI dependencies (DbSession, AppSettings)
+│   │   ├── container.py  dependency injection: builds the repositories and services
+│   │   ├── deps.py       current user / admin, settings, templates
 │   │   └── routers/      one router per resource, all collected into api_router
 │   └── views/            Jinja2 templates
 ├── migrations/           Alembic environment and versions
@@ -40,7 +41,9 @@ cloud_vault/
 ```
 
 How a request flows through the layers: **router → service → repository → model / database**.
-Routers handle HTTP only, services contain the business rules, and repositories contain the queries.
+Routers receive their services, and services their repositories, through dependency injection;
+see [docs/dependency-injection.md](docs/dependency-injection.md), which also compares the Singleton,
+Scoped and Transient lifetimes.
 
 ## Getting started
 

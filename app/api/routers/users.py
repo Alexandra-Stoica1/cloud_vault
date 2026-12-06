@@ -2,9 +2,9 @@ import uuid
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
 
-from app.api.deps import CurrentAdmin, DbSession, get_current_admin, templates
+from app.api.container import UserServiceDep
+from app.api.deps import CurrentAdmin, get_current_admin, templates
 from app.schemas import UserViewModel
 from app.services import BusinessRuleError, ServiceError, UserService
 
@@ -17,37 +17,32 @@ router = APIRouter(
 
 def render_form(
     request: Request,
-    session: Session,
+    users: UserService,
     view: str,
     model: UserViewModel,
     error: str | None = None,
 ):
-    context = {
-        "model": model,
-        "tiers": UserService(session).list_tiers(),
-        "error": error,
-    }
+    context = {"model": model, "tiers": users.list_tiers(), "error": error}
     return templates.TemplateResponse(
         request, view, context, status_code=400 if error else 200
     )
 
 
 @router.get("")
-def index(request: Request, session: DbSession):
-    users = UserService(session).list_all()
-    model = [UserViewModel.model_validate(user) for user in users]
+def index(request: Request, users: UserServiceDep):
+    model = [UserViewModel.model_validate(user) for user in users.list_all()]
     return templates.TemplateResponse(request, "users/index.html", {"model": model})
 
 
 @router.get("/create")
-def create(request: Request, session: DbSession):
-    return render_form(request, session, "users/create.html", UserViewModel())
+def create(request: Request, users: UserServiceDep):
+    return render_form(request, users, "users/create.html", UserViewModel())
 
 
 @router.post("/create")
 def create_post(
     request: Request,
-    session: DbSession,
+    users: UserServiceDep,
     username: str = Form(...),
     email: str = Form(...),
     password: str = Form(...),
@@ -63,7 +58,7 @@ def create_post(
         email_verified=email_verified,
     )
     try:
-        user = UserService(session).create(
+        user = users.create(
             email=model.email,
             username=model.username,
             password=password,
@@ -72,35 +67,34 @@ def create_post(
             email_verified=model.email_verified,
         )
     except ServiceError as error:
-        return render_form(request, session, "users/create.html", model, error.message)
+        return render_form(request, users, "users/create.html", model, error.message)
     return RedirectResponse(f"/users/{user.id}", status_code=303)
 
 
 @router.get("/{user_id}")
-def details(request: Request, user_id: uuid.UUID, session: DbSession):
-    model = UserViewModel.model_validate(UserService(session).get(user_id))
+def details(request: Request, user_id: uuid.UUID, users: UserServiceDep):
+    model = UserViewModel.model_validate(users.get(user_id))
     return templates.TemplateResponse(request, "users/details.html", {"model": model})
 
 
 @router.get("/{user_id}/edit")
-def edit(request: Request, user_id: uuid.UUID, session: DbSession):
-    model = UserViewModel.model_validate(UserService(session).get(user_id))
-    return render_form(request, session, "users/edit.html", model)
+def edit(request: Request, user_id: uuid.UUID, users: UserServiceDep):
+    model = UserViewModel.model_validate(users.get(user_id))
+    return render_form(request, users, "users/edit.html", model)
 
 
 @router.post("/{user_id}/edit")
 def edit_post(
     request: Request,
     user_id: uuid.UUID,
-    session: DbSession,
+    users: UserServiceDep,
     username: str = Form(...),
     email: str = Form(...),
     tier: str = Form(...),
     bio: str = Form(""),
     email_verified: bool = Form(False),
 ):
-    service = UserService(session)
-    service.get(user_id)  # 404 before showing the form again
+    users.get(user_id)  # 404 before showing the form again
     model = UserViewModel(
         id=user_id,
         username=username.strip(),
@@ -110,7 +104,7 @@ def edit_post(
         email_verified=email_verified,
     )
     try:
-        service.update(
+        users.update(
             user_id,
             email=model.email,
             username=model.username,
@@ -119,26 +113,25 @@ def edit_post(
             email_verified=model.email_verified,
         )
     except ServiceError as error:
-        return render_form(request, session, "users/edit.html", model, error.message)
+        return render_form(request, users, "users/edit.html", model, error.message)
     return RedirectResponse(f"/users/{user_id}", status_code=303)
 
 
 @router.get("/{user_id}/delete")
-def delete(request: Request, user_id: uuid.UUID, session: DbSession):
-    model = UserViewModel.model_validate(UserService(session).get(user_id))
+def delete(request: Request, user_id: uuid.UUID, users: UserServiceDep):
+    model = UserViewModel.model_validate(UserService(users).get(user_id))
     return templates.TemplateResponse(request, "users/delete.html", {"model": model})
 
 
 @router.post("/{user_id}/delete")
 def delete_post(
-    request: Request, user_id: uuid.UUID, session: DbSession, admin: CurrentAdmin
+    request: Request, user_id: uuid.UUID, users: UserServiceDep, admin: CurrentAdmin
 ):
     """Soft delete; the signed-in admin cannot delete their own account."""
-    service = UserService(session)
     try:
-        service.delete(user_id, acting_user_id=admin.id)
+        users.delete(user_id, acting_user_id=admin.id)
     except BusinessRuleError as error:
-        model = UserViewModel.model_validate(service.get(user_id))
+        model = UserViewModel.model_validate(users.get(user_id))
         context = {"model": model, "error": error.message}
         return templates.TemplateResponse(
             request, "users/delete.html", context, status_code=400

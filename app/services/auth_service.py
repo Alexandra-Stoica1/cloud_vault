@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy.orm import Session
-
 from app.core.config import get_settings
 from app.core.security import (
     ADMIN_SESSION_TOKEN,
@@ -13,7 +11,11 @@ from app.core.security import (
     verify_password,
 )
 from app.models import User
-from app.repositories import RefreshTokenRepository, UserRepository
+from app.repositories.interfaces import (
+    RefreshTokenRepositoryProtocol,
+    UnitOfWork,
+    UserRepositoryProtocol,
+)
 from app.services.exceptions import AuthenticationError, PermissionDeniedError
 from app.services.user_service import UserService
 
@@ -30,14 +32,22 @@ class TokenPair:
 
 
 class AuthService:
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: UnitOfWork,
+        users: UserRepositoryProtocol,
+        refresh_tokens: RefreshTokenRepositoryProtocol,
+        user_service: UserService,
+    ) -> None:
+        """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
-        self.users = UserRepository(session)
-        self.refresh_tokens = RefreshTokenRepository(session)
+        self.users = users
+        self.refresh_tokens = refresh_tokens
+        self.user_service = user_service
 
     def register(self, email: str, username: str, password: str) -> User:
         """Create a free account. Raises ConflictError if the email or username is taken."""
-        return UserService(self.session).create(email, username, password)
+        return self.user_service.create(email, username, password)
 
     def login(self, email: str, password: str) -> TokenPair:
         user = self._authenticate(email, password)

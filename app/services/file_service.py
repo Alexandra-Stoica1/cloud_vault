@@ -3,15 +3,15 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.core.formatting import format_size
 from app.models import Bucket, File, Folder, User
-from app.repositories import (
-    BucketRepository,
-    FileRepository,
-    FolderRepository,
-    UserRepository,
+from app.repositories.interfaces import (
+    BucketRepositoryProtocol,
+    FileRepositoryProtocol,
+    FolderRepositoryProtocol,
+    UnitOfWork,
+    UserRepositoryProtocol,
 )
 from app.services.exceptions import (
     BusinessRuleError,
@@ -44,12 +44,20 @@ def build_file_key(bucket_id: uuid.UUID, file_id: uuid.UUID) -> str:
 
 
 class FileService:
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: UnitOfWork,
+        files: FileRepositoryProtocol,
+        buckets: BucketRepositoryProtocol,
+        folders: FolderRepositoryProtocol,
+        users: UserRepositoryProtocol,
+    ) -> None:
+        """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
-        self.files = FileRepository(session)
-        self.buckets = BucketRepository(session)
-        self.folders = FolderRepository(session)
-        self.users = UserRepository(session)
+        self.files = files
+        self.buckets = buckets
+        self.folders = folders
+        self.users = users
 
     def list_all(self) -> Sequence[File]:
         return self.files.get_all()

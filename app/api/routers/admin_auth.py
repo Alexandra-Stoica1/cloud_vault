@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Form, Request, status
 from fastapi.responses import RedirectResponse
 
-from app.api.deps import ADMIN_SESSION_COOKIE, AppSettings, DbSession, templates
-from app.services import AuthService, ServiceError
+from app.api.container import AuthServiceDep
+from app.api.deps import ADMIN_SESSION_COOKIE, AppSettings, templates
+from app.services import ServiceError
 
 # Login / logout for the admin HTML pages (the JSON API uses /api/auth instead).
 router = APIRouter(tags=["admin session"], include_in_schema=False)
@@ -34,7 +35,7 @@ def login(request: Request, next: str = DEFAULT_NEXT):
 @router.post("/login")
 def login_post(
     request: Request,
-    session: DbSession,
+    auth: AuthServiceDep,
     settings: AppSettings,
     email: str = Form(...),
     password: str = Form(...),
@@ -42,7 +43,7 @@ def login_post(
 ):
     email = email.strip()
     try:
-        token, expires_in = AuthService(session).admin_login(email, password)
+        token, expires_in = auth.admin_login(email, password)
     except ServiceError as error:
         return render_login(request, email, next, error.message)
 
