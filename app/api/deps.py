@@ -4,19 +4,16 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.templating import Jinja2Templates
-from sqlalchemy.orm import Session
 
+from app.api.container import UserRepositoryDep
 from app.core.config import Settings, get_settings
 from app.core.security import (
     ADMIN_SESSION_TOKEN,
     InvalidAccessTokenError,
     decode_access_token,
 )
-from app.db.session import get_db
 from app.models import User
-from app.repositories import UserRepository
 
-DbSession = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 # Reads "Authorization: Bearer <token>"; also adds the Authorize button in /docs.
@@ -24,7 +21,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
-    session: DbSession,
+    users: UserRepositoryDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> User:
     unauthorized = HTTPException(
@@ -38,7 +35,7 @@ def get_current_user(
         user_id = decode_access_token(credentials.credentials)
     except InvalidAccessTokenError:
         raise unauthorized from None
-    user = UserRepository(session).get_by_id(user_id)
+    user = users.get_by_id(user_id)
     if user is None:  # the account was deleted after the token was issued
         raise unauthorized
     return user
@@ -59,7 +56,7 @@ class LoginRequiredError(Exception):
         self.next_path = next_path
 
 
-def get_current_admin(request: Request, session: DbSession) -> User:
+def get_current_admin(request: Request, users: UserRepositoryDep) -> User:
     token = request.cookies.get(ADMIN_SESSION_COOKIE)
     if token is None:
         raise LoginRequiredError(request.url.path)
@@ -67,7 +64,7 @@ def get_current_admin(request: Request, session: DbSession) -> User:
         user_id = decode_access_token(token, token_type=ADMIN_SESSION_TOKEN)
     except InvalidAccessTokenError:  # expired, tampered or not a session token
         raise LoginRequiredError(request.url.path) from None
-    user = UserRepository(session).get_by_id(user_id)
+    user = users.get_by_id(user_id)
     if user is None:  # the account was deleted after the session started
         raise LoginRequiredError(request.url.path)
     if not user.is_admin:  # the admin flag was removed after the session started
