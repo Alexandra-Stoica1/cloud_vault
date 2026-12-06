@@ -1,0 +1,141 @@
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Protocol, runtime_checkable
+
+from app.models import Bucket, File, Folder, RefreshToken, Tier, User
+
+
+@runtime_checkable
+class UnitOfWork(Protocol):
+    """Saves or discards the changes of one request (implemented by SQLAlchemy's Session)."""
+
+    def commit(self) -> None: ...
+
+    def rollback(self) -> None: ...
+
+    def refresh(self, instance: object) -> None: ...
+
+
+@runtime_checkable
+class UserRepositoryProtocol(Protocol):
+    def get_all(self) -> Sequence[User]: ...
+
+    def get_by_id(self, user_id: uuid.UUID) -> User | None: ...
+
+    def get_by_email(self, email: str) -> User | None: ...
+
+    def get_by_username(self, username: str) -> User | None: ...
+
+    def add(
+        self,
+        email: str,
+        username: str,
+        password_hash: str,
+        tier: str,
+        referral_code: str,
+        bio: str | None = None,
+        email_verified: bool = False,
+    ) -> User: ...
+
+    def update(
+        self,
+        user: User,
+        email: str,
+        username: str,
+        tier: str,
+        bio: str | None,
+        email_verified: bool,
+    ) -> User: ...
+
+    def soft_delete(self, user: User) -> None: ...
+
+
+@runtime_checkable
+class TierRepositoryProtocol(Protocol):
+    def get_all(self) -> Sequence[Tier]: ...
+
+    def get_by_id(self, tier_id: str) -> Tier | None: ...
+
+
+@runtime_checkable
+class RefreshTokenRepositoryProtocol(Protocol):
+    def get_by_hash(self, token_hash: str) -> RefreshToken | None: ...
+
+    def add(
+        self, user_id: uuid.UUID, token_hash: str, expires_at: datetime
+    ) -> RefreshToken: ...
+
+    def revoke(self, token: RefreshToken) -> None: ...
+
+    def revoke_all_for_user(self, user_id: uuid.UUID) -> None: ...
+
+
+@runtime_checkable
+class BucketRepositoryProtocol(Protocol):
+    def get_all(self) -> Sequence[Bucket]: ...
+
+    def get_by_id(self, bucket_id: uuid.UUID) -> Bucket | None: ...
+
+    def get_by_owner_and_name(
+        self, owner_id: uuid.UUID, name: str
+    ) -> Bucket | None: ...
+
+    def get_accessible_by_user(self, user_id: uuid.UUID) -> Sequence[Bucket]: ...
+
+    def count_shared_by_owner(self, owner_id: uuid.UUID) -> int: ...
+
+    def count_contents(self, bucket_id: uuid.UUID) -> tuple[int, int]: ...
+
+    def used_bytes_by_owner(self, owner_id: uuid.UUID) -> int: ...
+
+    def add_used_bytes(self, bucket_id: uuid.UUID, size_bytes: int) -> None: ...
+
+    def add(
+        self,
+        name: str,
+        owner_id: uuid.UUID,
+        description: str | None = None,
+        is_shared: bool = False,
+    ) -> Bucket: ...
+
+    def update(self, bucket: Bucket, name: str, description: str | None) -> Bucket: ...
+
+    def delete(self, bucket: Bucket) -> None: ...
+
+
+@runtime_checkable
+class FileRepositoryProtocol(Protocol):
+    def get_all(self) -> Sequence[File]: ...
+
+    def get_by_id(self, file_id: uuid.UUID) -> File | None: ...
+
+    def add(
+        self,
+        file_id: uuid.UUID,
+        file_key: str,
+        filename: str,
+        size_bytes: int,
+        bucket_id: uuid.UUID,
+        uploader_id: uuid.UUID,
+        mime_type: str | None = None,
+        folder_id: uuid.UUID | None = None,
+        is_public: bool = False,
+    ) -> File: ...
+
+    def update(
+        self,
+        file: File,
+        filename: str,
+        folder_id: uuid.UUID | None,
+        is_public: bool,
+    ) -> File: ...
+
+
+@runtime_checkable
+class FolderRepositoryProtocol(Protocol):
+    def get_all(self) -> Sequence[Folder]: ...
+
+    def get_by_id(self, folder_id: uuid.UUID) -> Folder | None: ...
+
+    def get_by_bucket(self, bucket_id: uuid.UUID) -> Sequence[Folder]: ...
