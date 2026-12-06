@@ -4,44 +4,109 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.repositories import UserRepository
-from app.repositories.interfaces import UserRepositoryProtocol
+from app.repositories import (
+    BucketRepository,
+    FileRepository,
+    FolderRepository,
+    RefreshTokenRepository,
+    TierRepository,
+    UserRepository,
+)
+from app.repositories.interfaces import (
+    BucketRepositoryProtocol,
+    FileRepositoryProtocol,
+    FolderRepositoryProtocol,
+    RefreshTokenRepositoryProtocol,
+    TierRepositoryProtocol,
+    UserRepositoryProtocol,
+)
 from app.services import AuthService, BucketService, FileService, UserService
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-# Repositories (data access layer)
+# Repositories (data access layer): interface -> implementation
 
 
 def get_user_repository(session: DbSession) -> UserRepositoryProtocol:
     return UserRepository(session)
 
 
+def get_tier_repository(session: DbSession) -> TierRepositoryProtocol:
+    return TierRepository(session)
+
+
+def get_refresh_token_repository(session: DbSession) -> RefreshTokenRepositoryProtocol:
+    return RefreshTokenRepository(session)
+
+
+def get_bucket_repository(session: DbSession) -> BucketRepositoryProtocol:
+    return BucketRepository(session)
+
+
+def get_file_repository(session: DbSession) -> FileRepositoryProtocol:
+    return FileRepository(session)
+
+
+def get_folder_repository(session: DbSession) -> FolderRepositoryProtocol:
+    return FolderRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
+TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
+RefreshTokenRepositoryDep = Annotated[
+    RefreshTokenRepositoryProtocol, Depends(get_refresh_token_repository)
+]
+BucketRepositoryDep = Annotated[
+    BucketRepositoryProtocol, Depends(get_bucket_repository)
+]
+FileRepositoryDep = Annotated[FileRepositoryProtocol, Depends(get_file_repository)]
+FolderRepositoryDep = Annotated[
+    FolderRepositoryProtocol, Depends(get_folder_repository)
+]
 
 
 # Services (business layer)
 
 
-def get_user_service(session: DbSession) -> UserService:
-    return UserService(session)
-
-
-def get_auth_service(session: DbSession) -> AuthService:
-    return AuthService(session)
-
-
-def get_bucket_service(session: DbSession) -> BucketService:
-    return BucketService(session)
-
-
-def get_file_service(session: DbSession) -> FileService:
-    return FileService(session)
+def get_user_service(
+    session: DbSession,
+    users: UserRepositoryDep,
+    tiers: TierRepositoryDep,
+    refresh_tokens: RefreshTokenRepositoryDep,
+) -> UserService:
+    return UserService(session, users, tiers, refresh_tokens)
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def get_auth_service(
+    session: DbSession,
+    users: UserRepositoryDep,
+    refresh_tokens: RefreshTokenRepositoryDep,
+    user_service: UserServiceDep,
+) -> AuthService:
+    return AuthService(session, users, refresh_tokens, user_service)
+
+
+def get_bucket_service(
+    session: DbSession, buckets: BucketRepositoryDep, users: UserRepositoryDep
+) -> BucketService:
+    return BucketService(session, buckets, users)
+
+
+def get_file_service(
+    session: DbSession,
+    files: FileRepositoryDep,
+    buckets: BucketRepositoryDep,
+    folders: FolderRepositoryDep,
+    users: UserRepositoryDep,
+) -> FileService:
+    return FileService(session, files, buckets, folders, users)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]

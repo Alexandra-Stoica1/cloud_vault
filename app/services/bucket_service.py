@@ -3,10 +3,13 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.models import Bucket
-from app.repositories import BucketRepository, UserRepository
+from app.repositories.interfaces import (
+    BucketRepositoryProtocol,
+    UnitOfWork,
+    UserRepositoryProtocol,
+)
 from app.services.exceptions import (
     BusinessRuleError,
     ConflictError,
@@ -19,10 +22,16 @@ DUPLICATE_NAME = "This owner already has a bucket with this name."
 
 
 class BucketService:
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: UnitOfWork,
+        buckets: BucketRepositoryProtocol,
+        users: UserRepositoryProtocol,
+    ) -> None:
+        """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
-        self.buckets = BucketRepository(session)
-        self.users = UserRepository(session)
+        self.buckets = buckets
+        self.users = users
 
     def list_all(self) -> Sequence[Bucket]:
         return self.buckets.get_all()
