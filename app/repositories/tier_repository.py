@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Sequence
 from decimal import Decimal
 
@@ -14,12 +15,16 @@ class TierRepository:
     def get_all(self) -> Sequence[Tier]:
         return self.session.scalars(select(Tier).order_by(Tier.price_ron)).all()
 
-    def get_by_id(self, tier_id: str) -> Tier | None:
+    def get_by_id(self, tier_id: uuid.UUID) -> Tier | None:
         return self.session.get(Tier, tier_id)
+
+    def get_by_type(self, tier_type: str) -> Tier | None:
+        """The tier with the given code, e.g. "free"."""
+        return self.session.scalar(select(Tier).where(Tier.type == tier_type))
 
     def add(
         self,
-        tier_id: str,
+        tier_type: str,
         storage_limit_bytes: int,
         price_ron: Decimal,
         max_file_size_bytes: int,
@@ -27,7 +32,7 @@ class TierRepository:
         description: str | None = None,
     ) -> Tier:
         tier = Tier(
-            id=tier_id,
+            type=tier_type,
             storage_limit_bytes=storage_limit_bytes,
             price_ron=price_ron,
             max_file_size_bytes=max_file_size_bytes,
