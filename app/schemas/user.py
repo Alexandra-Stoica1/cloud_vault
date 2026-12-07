@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import TierId
+from app.models import TierType
 
 
 class UserViewModel(BaseModel):
@@ -15,7 +15,7 @@ class UserViewModel(BaseModel):
     username: str = ""
     email: str = ""
     bio: str | None = None
-    tier: str = TierId.FREE
+    tier: str = TierType.FREE
     email_verified: bool = False
     is_admin: bool = False
     created_at: datetime | None = None

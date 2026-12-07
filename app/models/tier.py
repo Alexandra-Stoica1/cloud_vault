@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 
-class TierId(StrEnum):
-    """Ids of the seeded tiers. Tiers are rows (not a CHECK), so new ones can be added as data."""
+class TierType(StrEnum):
+    """Types of the seeded tiers. Tiers are rows (not a CHECK), so new ones can be added as data."""
 
     FREE = "free"
     STANDARD = "standard"

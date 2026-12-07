@@ -16,7 +16,7 @@ from app.models.redemption_rule import RedemptionRule
 from app.models.referral import Referral
 from app.models.refresh_token import RefreshToken
 from app.models.subscription import Subscription
-from app.models.tier import Tier, TierId
+from app.models.tier import Tier, TierType
 from app.models.transaction import Transaction, TransactionStatus
 from app.models.user import User
 from app.models.user_settings import UserSettings
@@ -43,7 +43,7 @@ __all__ = [
     "RefreshToken",
     "Subscription",
     "Tier",
-    "TierId",
+    "TierType",
     "Transaction",
     "TransactionStatus",
     "User",

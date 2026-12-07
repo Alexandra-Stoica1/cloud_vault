@@ -6,7 +6,7 @@ from typing import NoReturn
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
-from app.models import Tier, TierId, User
+from app.models import Tier, TierType, User
 from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
     TierRepositoryProtocol,
@@ -74,7 +74,7 @@ class UserService:
         email: str,
         username: str,
         password: str,
-        tier: str = TierId.FREE,
+        tier: str = TierType.FREE,
         bio: str | None = None,
         email_verified: bool = False,
     ) -> User:

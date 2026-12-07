@@ -5,7 +5,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
-from app.models.tier import TierId
+from app.models.tier import TierType
 
 if TYPE_CHECKING:
     from app.models.bucket import Bucket
@@ -53,7 +53,7 @@ class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         String(20),
         ForeignKey("tiers.id"),
         nullable=False,
-        server_default=text(f"'{TierId.FREE.value}'"),
+        server_default=text(f"'{TierType.FREE.value}'"),
         index=True,
     )
     referral_code: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
