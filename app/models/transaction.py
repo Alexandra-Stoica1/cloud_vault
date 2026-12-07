@@ -31,8 +31,8 @@ class Transaction(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, server_default=text("'RON'")
     )  # ISO 4217
-    tier_purchased: Mapped[str] = mapped_column(
-        String(20), ForeignKey("tiers.id"), nullable=False
+    tier_purchased_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tiers.id"), nullable=False
     )
     status: Mapped[str] = mapped_column(
         String(20),

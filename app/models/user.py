@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -5,7 +6,6 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
-from app.models.tier import TierType
 
 if TYPE_CHECKING:
     from app.models.bucket import Bucket
@@ -48,18 +48,16 @@ class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     is_admin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
-    # Current effective tier: cache of the active subscription ('free' when there is none).
-    tier: Mapped[str] = mapped_column(
-        String(20),
-        ForeignKey("tiers.id"),
-        nullable=False,
-        server_default=text(f"'{TierType.FREE.value}'"),
-        index=True,
+    # Current effective tier: cache of the active subscription (the free tier when there
+    # is none). New users get the free tier from UserService.
+    tier_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tiers.id"), nullable=False, index=True
     )
     referral_code: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    tier_ref: Mapped["Tier"] = relationship(back_populates="users")
+    # Loaded with the user (selectin): the tier limits and type are needed almost always.
+    tier: Mapped["Tier"] = relationship(back_populates="users", lazy="selectin")
     buckets: Mapped[list["Bucket"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan", passive_deletes=True
     )
