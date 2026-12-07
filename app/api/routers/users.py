@@ -119,7 +119,7 @@ def edit_post(
 
 @router.get("/{user_id}/delete")
 def delete(request: Request, user_id: uuid.UUID, users: UserServiceDep):
-    model = UserViewModel.model_validate(UserService(users).get(user_id))
+    model = UserViewModel.model_validate(users.get(user_id))
     return templates.TemplateResponse(request, "users/delete.html", {"model": model})
 
 
