@@ -146,23 +146,23 @@ class FileService:
 
         if size_bytes < 0:
             raise BusinessRuleError(NEGATIVE_SIZE)
-        max_file_size = uploader.tier_ref.max_file_size_bytes
+        max_file_size = uploader.tier.max_file_size_bytes
         if size_bytes > max_file_size:
             raise BusinessRuleError(
                 f"The file is larger than the {format_size(max_file_size)} limit "
-                f"of the '{uploader.tier}' tier."
+                f"of the '{uploader.tier.type}' tier."
             )
 
         # Only personal buckets count toward the owner's storage quota.
         if not bucket.is_shared:
             owner = bucket.owner
-            limit = owner.tier_ref.storage_limit_bytes
+            limit = owner.tier.storage_limit_bytes
             used = self.buckets.used_bytes_by_owner(owner.id)
             if used + size_bytes > limit:
                 free = max(limit - used, 0)
                 raise BusinessRuleError(
                     f"Not enough storage: {owner.username} has {format_size(free)} free "
-                    f"of {format_size(limit)} ('{owner.tier}' tier)."
+                    f"of {format_size(limit)} ('{owner.tier.type}' tier)."
                 )
 
     def _check_folder(self, folder_id: uuid.UUID | None, bucket_id: uuid.UUID) -> None:

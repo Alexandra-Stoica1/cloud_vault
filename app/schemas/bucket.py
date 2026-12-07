@@ -6,6 +6,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, computed_fie
 
 from app.core.formatting import format_size
 from app.models import Bucket
+from app.schemas.user import TIER_TYPE
 
 # JSON API (/api/buckets)
 
@@ -34,7 +35,7 @@ class BucketOwnerResponse(BaseModel):
 
     id: uuid.UUID
     username: str
-    tier: str
+    tier: str = Field(validation_alias=TIER_TYPE)  # e.g. "free"
 
 
 class BucketResponse(BaseModel):
@@ -88,5 +89,5 @@ class BucketViewModel(BaseModel):
             updated_at=bucket.updated_at,
             owner_id=bucket.owner_id,
             owner_username=bucket.owner.username,
-            owner_tier=bucket.owner.tier,
+            owner_tier=bucket.owner.tier.type,
         )
