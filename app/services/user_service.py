@@ -6,7 +6,7 @@ from typing import NoReturn
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
-from app.models import Tier, TierId, User
+from app.models import Tier, TierType, User
 from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
     TierRepositoryProtocol,
@@ -34,7 +34,7 @@ CONSTRAINT_ERRORS: dict[str, tuple[type[ServiceError], str]] = {
         ConflictError,
         "Could not generate a unique referral code. Please try again.",
     ),
-    "fk_users_tier_tiers": (NotFoundError, TIER_NOT_FOUND),
+    "fk_users_tier_id_tiers": (NotFoundError, TIER_NOT_FOUND),
 }
 DEFAULT_ERROR = (ConflictError, "The user could not be saved.")
 
@@ -74,21 +74,22 @@ class UserService:
         email: str,
         username: str,
         password: str,
-        tier: str = TierId.FREE,
+        tier: str = TierType.FREE,
         bio: str | None = None,
         email_verified: bool = False,
     ) -> User:
-        """Create a user with a unique referral code and the 1:1 rows every user needs."""
+        """Create a user with a unique referral code and the 1:1 rows every user needs.
+        `tier` is the tier type, e.g. "free"."""
         email = email.lower()  # login looks e-mails up in lower case
         self._check_unique(email, username)
-        self._check_tier(tier)
+        tier_id = self._get_tier(tier).id
 
         try:
             user = self.users.add(
                 email=email,
                 username=username,
                 password_hash=hash_password(password),
-                tier=tier,
+                tier_id=tier_id,
                 bio=bio,
                 email_verified=email_verified,
                 referral_code=generate_referral_code(),
@@ -111,14 +112,14 @@ class UserService:
         user = self.get(user_id)
         email = email.lower()
         self._check_unique(email, username, exclude_id=user.id)
-        self._check_tier(tier)
+        tier_id = self._get_tier(tier).id
 
         try:
             self.users.update(
                 user,
                 email=email,
                 username=username,
-                tier=tier,
+                tier_id=tier_id,
                 bio=bio,
                 email_verified=email_verified,
             )
@@ -154,9 +155,11 @@ class UserService:
         if existing is not None and existing.id != exclude_id:
             raise ConflictError(USERNAME_TAKEN)
 
-    def _check_tier(self, tier: str) -> None:
-        if self.tiers.get_by_id(tier) is None:
+    def _get_tier(self, tier_type: str) -> Tier:
+        tier = self.tiers.get_by_type(tier_type)
+        if tier is None:
             raise NotFoundError(TIER_NOT_FOUND)
+        return tier
 
     def _raise_integrity_error(self, error: IntegrityError) -> NoReturn:
         """Another request saved the same email / username in the meantime."""

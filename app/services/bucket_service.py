@@ -66,7 +66,7 @@ class BucketService:
             raise ConflictError(DUPLICATE_NAME)
         if is_shared:
             self._check_shared_bucket_limit(
-                owner_id, owner.tier, owner.tier_ref.max_shared_buckets
+                owner_id, owner.tier.type, owner.tier.max_shared_buckets
             )
 
         try:

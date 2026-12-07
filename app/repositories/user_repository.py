@@ -33,7 +33,7 @@ class UserRepository:
         email: str,
         username: str,
         password_hash: str,
-        tier: str,
+        tier_id: uuid.UUID,
         referral_code: str,
         bio: str | None = None,
         email_verified: bool = False,
@@ -43,7 +43,7 @@ class UserRepository:
             email=email,
             username=username,
             password_hash=password_hash,
-            tier=tier,
+            tier_id=tier_id,
             bio=bio,
             email_verified=email_verified,
             referral_code=referral_code,
@@ -60,13 +60,13 @@ class UserRepository:
         user: User,
         email: str,
         username: str,
-        tier: str,
+        tier_id: uuid.UUID,
         bio: str | None,
         email_verified: bool,
     ) -> User:
         user.email = email
         user.username = username
-        user.tier = tier
+        user.tier_id = tier_id
         user.bio = bio
         user.email_verified = email_verified
         self.session.flush()

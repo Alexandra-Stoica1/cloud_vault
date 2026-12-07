@@ -8,7 +8,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    String,
     func,
     text,
 )
@@ -37,9 +36,7 @@ class Subscription(UUIDPrimaryKeyMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    tier: Mapped[str] = mapped_column(
-        String(20), ForeignKey("tiers.id"), nullable=False
-    )
+    tier_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tiers.id"), nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -51,4 +48,4 @@ class Subscription(UUIDPrimaryKeyMixin, Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="subscriptions")
-    tier_ref: Mapped["Tier"] = relationship()
+    tier: Mapped["Tier"] = relationship()

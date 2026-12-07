@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.schemas.user import TIER_TYPE
+
 
 class RegisterRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -41,7 +43,7 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     email: str
     username: str
-    tier: str
+    tier: str = Field(validation_alias=TIER_TYPE)  # e.g. "free"
     email_verified: bool
     is_admin: bool
     referral_code: str

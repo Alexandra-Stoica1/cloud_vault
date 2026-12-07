@@ -32,7 +32,7 @@ class UserRepositoryProtocol(Protocol):
         email: str,
         username: str,
         password_hash: str,
-        tier: str,
+        tier_id: uuid.UUID,
         referral_code: str,
         bio: str | None = None,
         email_verified: bool = False,
@@ -43,7 +43,7 @@ class UserRepositoryProtocol(Protocol):
         user: User,
         email: str,
         username: str,
-        tier: str,
+        tier_id: uuid.UUID,
         bio: str | None,
         email_verified: bool,
     ) -> User: ...
@@ -55,7 +55,9 @@ class UserRepositoryProtocol(Protocol):
 class TierRepositoryProtocol(Protocol):
     def get_all(self) -> Sequence[Tier]: ...
 
-    def get_by_id(self, tier_id: str) -> Tier | None: ...
+    def get_by_id(self, tier_id: uuid.UUID) -> Tier | None: ...
+
+    def get_by_type(self, tier_type: str) -> Tier | None: ...
 
 
 @runtime_checkable
