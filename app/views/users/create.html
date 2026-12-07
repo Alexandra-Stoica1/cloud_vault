@@ -30,8 +30,8 @@
         <label class="form-label" for="tier">Tier</label>
         <select class="form-select" id="tier" name="tier" required>
             {% for tier in tiers %}
-            <option value="{{ tier.id }}" {% if tier.id == model.tier %}selected{% endif %}>
-                {{ tier.id }} ({{ tier.price_ron }} RON)
+            <option value="{{ tier.type }}" {% if tier.type == model.tier %}selected{% endif %}>
+                {{ tier.type }} ({{ tier.price_ron }} RON)
             </option>
             {% endfor %}
         </select>

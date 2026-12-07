@@ -21,7 +21,7 @@
             <option value="" disabled {% if not model.owner_id %}selected{% endif %}>— select user —</option>
             {% for user in users %}
             <option value="{{ user.id }}" {% if user.id == model.owner_id %}selected{% endif %}>
-                {{ user.username }} ({{ user.tier }})
+                {{ user.username }} ({{ user.tier.type }})
             </option>
             {% endfor %}
         </select>
