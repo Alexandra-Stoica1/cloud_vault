@@ -1,8 +1,11 @@
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
+from app.core.cache import CacheProtocol, MemoryCache
+from app.core.config import get_settings
 from app.db.session import get_db
 from app.repositories import (
     BucketRepository,
@@ -20,11 +23,28 @@ from app.repositories.interfaces import (
     TierRepositoryProtocol,
     UserRepositoryProtocol,
 )
-from app.services import AuthService, BucketService, FileService, UserService
+from app.services import (
+    AuthService,
+    BucketService,
+    FileService,
+    TierService,
+    UserService,
+)
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
 DbSession = Annotated[Session, Depends(get_db)]
 
+
+# Cache: singleton, one instance for the whole application
+@lru_cache
+def get_cache() -> CacheProtocol:
+    settings = get_settings()
+    return MemoryCache(
+        maxsize=settings.cache_max_size, ttl_seconds=settings.cache_ttl_seconds
+    )
+
+
+CacheDep = Annotated[CacheProtocol, Depends(get_cache)]
 
 # Repositories (data access layer): interface -> implementation
 
@@ -110,3 +130,12 @@ def get_file_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
+
+
+def get_tier_service(
+    session: DbSession, tiers: TierRepositoryDep, cache: CacheDep
+) -> TierService:
+    return TierService(session, tiers, cache)
+
+
+TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
