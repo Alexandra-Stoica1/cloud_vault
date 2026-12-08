@@ -2,10 +2,10 @@ import uuid
 from collections.abc import Sequence
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Tier
+from app.models import Subscription, Tier, Transaction, User
 
 
 class TierRepository:
@@ -42,6 +42,38 @@ class TierRepository:
         self.session.add(tier)
         self.session.flush()
         return tier
+
+    def update(
+        self,
+        tier: Tier,
+        tier_type: str,
+        storage_limit_bytes: int,
+        price_ron: Decimal,
+        max_file_size_bytes: int,
+        max_shared_buckets: int | None,
+        description: str | None,
+    ) -> Tier:
+        tier.type = tier_type
+        tier.storage_limit_bytes = storage_limit_bytes
+        tier.price_ron = price_ron
+        tier.max_file_size_bytes = max_file_size_bytes
+        tier.max_shared_buckets = max_shared_buckets
+        tier.description = description
+        self.session.flush()
+        return tier
+
+    def count_references(self, tier_id: uuid.UUID) -> int:
+        """Rows that point to the tier (users, also soft-deleted ones, subscriptions and
+        transactions). The database refuses to delete a tier while any exist."""
+        total = 0
+        for column in (
+            User.tier_id,
+            Subscription.tier_id,
+            Transaction.tier_purchased_id,
+        ):
+            stmt = select(func.count()).where(column == tier_id)
+            total += self.session.scalar(stmt) or 0
+        return total
 
     def delete(self, tier: Tier) -> None:
         self.session.delete(tier)

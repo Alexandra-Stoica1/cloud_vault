@@ -14,6 +14,7 @@ from app.schemas.bucket import (
     BucketViewModel,
 )
 from app.schemas.file import FileViewModel
+from app.schemas.tier import TierRequest, TierResponse
 from app.schemas.user import UserViewModel
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "LogoutRequest",
     "RefreshRequest",
     "RegisterRequest",
+    "TierRequest",
+    "TierResponse",
     "TokenResponse",
     "UserResponse",
     "UserViewModel",
