@@ -177,6 +177,39 @@ All endpoints need `Authorization: Bearer <access_token>`.
 | PUT | `/api/buckets/{id}` | `name`, `description` | `200` bucket, `403` if the user is not the owner |
 | DELETE | `/api/buckets/{id}` | - | `204`, `403` if the user is not the owner; also deletes the bucket's folders and files |
 
+## Tiers API and cache
+
+All endpoints need `Authorization: Bearer <access_token>`. Reading is open to every signed-in user;
+creating, updating and deleting need an administrator (`403` otherwise). A tier is addressed by its
+UUID; `type` (`free`, `standard`, ...) is its unique code.
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/tiers` | - | `200` all plans, cheapest first |
+| GET | `/api/tiers/{id}` | - | `200` plan, `404` if it does not exist |
+| POST | `/api/tiers` | `type`, `storage_limit_bytes`, `price_ron`, `max_file_size_bytes`, `max_shared_buckets`, `description` | `201` plan, `409` if the type is taken |
+| PUT | `/api/tiers/{id}` | the same fields | `200` plan, `409` if the type is taken |
+| DELETE | `/api/tiers/{id}` | - | `204`, `409` while users, subscriptions or payments use it |
+
+The `free` tier is what new users get, so it can be edited but not renamed or deleted (`400`).
+
+The plans are read often and change rarely, so `TierService` keeps them in an in-memory cache
+(`app/core/cache.py`, built on `cachetools.TTLCache`):
+
+- a read returns the cached copy when there is one, otherwise it loads the plans from the database
+  and caches them;
+- every create, update or delete removes the cached plans (keys starting with `tiers:`), so the
+  next read sees the change;
+- entries also expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits the
+  number of entries (1024 by default);
+- the cache is registered as a singleton in the container (one instance for the whole application)
+  and keeps immutable copies (`TierResponse`), never SQLAlchemy objects;
+- it lives in the process memory: a restart empties it, and several uvicorn workers would each
+  have their own copy.
+
+The bucket and upload limits are read from the database, not from this cache, so a changed limit
+applies immediately.
+
 ## Database migrations (Alembic)
 
 1. Edit a model in `app/models/`. A new model must also be imported in `app/models/__init__.py`,
