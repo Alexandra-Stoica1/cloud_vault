@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # Lifetime of the cookie session used by the admin HTML pages.
     admin_session_expire_minutes: int = Field(default=60, ge=1)
 
+    # In-memory cache of the services: entry lifetime and maximum number of entries.
+    cache_ttl_seconds: int = Field(default=300, ge=1)
+    cache_max_size: int = Field(default=1024, ge=1)
+
     @property
     def sqlalchemy_database_url(self) -> str:
         return str(self.database_url)
