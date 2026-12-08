@@ -60,9 +60,6 @@ class UserService:
     def list_all(self) -> Sequence[User]:
         return self.users.get_all()
 
-    def list_tiers(self) -> Sequence[Tier]:
-        return self.tiers.get_all()
-
     def get(self, user_id: uuid.UUID) -> User:
         user = self.users.get_by_id(user_id)
         if user is None:
