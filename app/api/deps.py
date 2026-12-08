@@ -43,6 +43,18 @@ def get_current_user(
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
+
+def get_current_api_admin(user: CurrentUser) -> User:
+    """The signed-in user of the JSON API, who must be an administrator (403 otherwise)."""
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Administrators only."
+        )
+    return user
+
+
+CurrentApiAdmin = Annotated[User, Depends(get_current_api_admin)]
+
 # Admin HTML pages: browsers cannot send a Bearer header, so the session token is kept
 # in an HttpOnly, SameSite=Strict cookie set by the /login page.
 ADMIN_SESSION_COOKIE = "cloudvault_admin_session"
