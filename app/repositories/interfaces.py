@@ -179,3 +179,7 @@ class FolderRepositoryProtocol(Protocol):
         name: str,
         created_by: uuid.UUID,
     ) -> Folder: ...
+
+    def update(
+        self, folder: Folder, name: str, parent_id: uuid.UUID | None
+    ) -> Folder: ...

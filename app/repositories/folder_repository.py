@@ -54,3 +54,9 @@ class FolderRepository:
         self.session.add(folder)
         self.session.flush()
         return folder
+
+    def update(self, folder: Folder, name: str, parent_id: uuid.UUID | None) -> Folder:
+        folder.name = name
+        folder.parent_id = parent_id
+        self.session.flush()
+        return folder

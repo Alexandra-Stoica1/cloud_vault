@@ -36,3 +36,20 @@ def create_folder(
         bucket_id, user.id, name=body.name, parent_id=body.parent_id
     )
     return FolderResponse.model_validate(folder)
+
+
+@router.put("/folders/{folder_id}", response_model=FolderResponse)
+def update_folder(
+    folder_id: uuid.UUID,
+    body: FolderRequest,
+    folders: FolderServiceDep,
+    user: CurrentUser,
+):
+    """Replace name and parent: rename, move, or both (parent_id null = bucket root).
+    400 for a move into its own subfolders, 403 if the user is not the bucket owner
+    or the folder creator, 404 for an unknown folder or parent, 409 if the name is taken.
+    """
+    folder = folders.update(
+        folder_id, user.id, name=body.name, parent_id=body.parent_id
+    )
+    return FolderResponse.model_validate(folder)

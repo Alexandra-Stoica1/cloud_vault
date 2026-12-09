@@ -8,12 +8,21 @@ from sqlalchemy.exc import IntegrityError
 from app.models import Folder
 from app.repositories.interfaces import FolderRepositoryProtocol, UnitOfWork
 from app.services.bucket_service import BucketService
-from app.services.exceptions import ConflictError, NotFoundError, ServiceError
+from app.services.exceptions import (
+    BusinessRuleError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+)
 
 logger = logging.getLogger(__name__)
 
 PARENT_NOT_FOUND = "The parent folder does not exist in this bucket."
 NAME_TAKEN = "A folder with this name already exists here."
+FOLDER_NOT_FOUND = "Folder not found."
+MOVE_INTO_ITSELF = "A folder cannot be moved into itself or into one of its subfolders."
+NOT_ALLOWED = "Only the bucket owner or the folder creator can change this folder."
 
 # Database constraint name -> error raised when a concurrent request wins the race.
 CONSTRAINT_ERRORS: dict[str, tuple[type[ServiceError], str]] = {
@@ -66,6 +75,28 @@ class FolderService:
         )
         return folder
 
+    def update(
+        self,
+        folder_id: uuid.UUID,
+        user_id: uuid.UUID,
+        name: str,
+        parent_id: uuid.UUID | None,
+    ) -> Folder:
+        """Rename and/or move the folder (parent_id None = bucket root)."""
+        folder = self._get_editable(folder_id, user_id)
+        if parent_id != folder.parent_id:
+            new_parent = self._check_parent(folder.bucket_id, parent_id)
+            self._check_not_inside(folder, new_parent)
+        self._check_name_free(folder.bucket_id, parent_id, name, exclude_id=folder.id)
+        try:
+            self.folders.update(folder, name=name, parent_id=parent_id)
+            self.session.commit()
+        except IntegrityError as error:
+            self._raise_integrity_error(error)
+        self.session.refresh(folder)
+        logger.info("Folder %s updated by user %s", folder.id, user_id)
+        return folder
+
     def _check_parent(
         self, bucket_id: uuid.UUID, parent_id: uuid.UUID | None
     ) -> Folder | None:
@@ -87,6 +118,33 @@ class FolderService:
         existing = self.folders.get_by_name(bucket_id, parent_id, name)
         if existing is not None and existing.id != exclude_id:
             raise ConflictError(NAME_TAKEN)
+
+    def _get_editable(self, folder_id: uuid.UUID, user_id: uuid.UUID) -> Folder:
+        """The folder, if the user may change it: the bucket owner or its creator.
+        404 if it does not exist or the user has no access to its bucket."""
+        folder = self.folders.get_by_id(folder_id)
+        if folder is None:
+            raise NotFoundError(FOLDER_NOT_FOUND)
+        try:
+            bucket = self.bucket_service.get_accessible(folder.bucket_id, user_id)
+        except NotFoundError:
+            raise NotFoundError(FOLDER_NOT_FOUND) from None
+        if user_id not in (bucket.owner_id, folder.created_by):
+            raise PermissionDeniedError(NOT_ALLOWED)
+        return folder
+
+    def _check_not_inside(self, folder: Folder, new_parent: Folder | None) -> None:
+        """Walk up from the new parent to the root: meeting the folder itself means
+        the move would put it inside its own subtree (a cycle)."""
+        current = new_parent
+        while current is not None:
+            if current.id == folder.id:
+                raise BusinessRuleError(MOVE_INTO_ITSELF)
+            current = (
+                self.folders.get_by_id(current.parent_id)
+                if current.parent_id is not None
+                else None
+            )
 
     def _raise_integrity_error(self, error: IntegrityError) -> NoReturn:
         """Another request saved the same name, or deleted the parent, in the meantime."""
