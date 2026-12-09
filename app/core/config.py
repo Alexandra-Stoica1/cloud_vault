@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     log_dir: Path = Path("logs")
     log_retention_days: int = Field(default=14, ge=1)
 
+    # Incoming webhook of a Slack channel for the errors; empty turns the alerts off.
+    slack_webhook_url: SecretStr | None = None
+    slack_alert_interval_seconds: int = Field(default=300, ge=0)
+
     @property
     def sqlalchemy_database_url(self) -> str:
         return str(self.database_url)

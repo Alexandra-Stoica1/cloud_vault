@@ -3,6 +3,7 @@ import sys
 from logging.handlers import TimedRotatingFileHandler
 
 from app.core.config import Settings
+from app.core.slack_logging import add_slack_handler
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 LOG_FILE_NAME = "app.log"
@@ -43,3 +44,16 @@ def setup_logging(settings: Settings) -> None:
         uvicorn_logger = logging.getLogger(name)
         if not uvicorn_logger.propagate:
             uvicorn_logger.addHandler(file_handler)
+
+    webhook_url = (
+        settings.slack_webhook_url.get_secret_value()
+        if settings.slack_webhook_url
+        else ""
+    )
+    if webhook_url:
+        add_slack_handler(
+            root,
+            webhook_url,
+            settings.app_name,
+            settings.slack_alert_interval_seconds,
+        )
