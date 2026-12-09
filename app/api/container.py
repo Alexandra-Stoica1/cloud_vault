@@ -27,6 +27,7 @@ from app.services import (
     AuthService,
     BucketService,
     FileService,
+    FolderService,
     TierService,
     UserService,
 )
@@ -139,3 +140,14 @@ def get_tier_service(
 
 
 TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
+
+
+def get_folder_service(
+    session: DbSession,
+    folders: FolderRepositoryDep,
+    bucket_service: BucketServiceDep,
+) -> FolderService:
+    return FolderService(session, folders, bucket_service)
+
+
+FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]

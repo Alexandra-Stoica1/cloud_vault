@@ -6,6 +6,7 @@ from app.api.routers import (
     buckets,
     buckets_api,
     files,
+    folders_api,
     health,
     tiers_api,
     users,
@@ -20,5 +21,6 @@ api_router.include_router(users.router)
 api_router.include_router(buckets.router)
 api_router.include_router(files.router)
 api_router.include_router(tiers_api.router)
+api_router.include_router(folders_api.router)
 
 __all__ = ["api_router"]

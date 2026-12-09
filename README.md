@@ -177,6 +177,21 @@ All endpoints need `Authorization: Bearer <access_token>`.
 | PUT | `/api/buckets/{id}` | `name`, `description` | `200` bucket, `403` if the user is not the owner |
 | DELETE | `/api/buckets/{id}` | - | `204`, `403` if the user is not the owner; also deletes the bucket's folders and files |
 
+## Folders API
+
+All endpoints need `Authorization: Bearer <access_token>`. The owner and the members of a
+bucket can see and create its folders; only the bucket owner or the folder creator can
+change or delete a folder. `parent_id: null` means the bucket root.
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/buckets/{id}/folders` | - | `200` all folders of the bucket (flat list, build the tree with `parent_id`), `404` without access |
+| POST | `/api/buckets/{id}/folders` | `name`, `parent_id` | `201` folder, `404` unknown parent, `409` name taken on that level |
+| PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `409` name taken |
+| DELETE | `/api/folders/{id}` | - | `204`, `403`; also deletes the subfolders |
+
+Folder names are unique on each level, cannot be `.` or `..` and cannot contain `/` or `\`.
+
 ## Tiers API and cache
 
 All endpoints need `Authorization: Bearer <access_token>`. Reading is open to every signed-in user;

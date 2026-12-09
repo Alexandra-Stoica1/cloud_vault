@@ -14,6 +14,7 @@ from app.schemas.bucket import (
     BucketViewModel,
 )
 from app.schemas.file import FileViewModel
+from app.schemas.folder import FolderRequest, FolderResponse
 from app.schemas.tier import TierRequest, TierResponse
 from app.schemas.user import UserViewModel
 
@@ -24,6 +25,8 @@ __all__ = [
     "BucketUpdate",
     "BucketViewModel",
     "FileViewModel",
+    "FolderRequest",
+    "FolderResponse",
     "LoginRequest",
     "LogoutRequest",
     "RefreshRequest",

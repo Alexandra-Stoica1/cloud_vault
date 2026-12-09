@@ -9,6 +9,7 @@ from app.services.exceptions import (
     ServiceError,
 )
 from app.services.file_service import FileService
+from app.services.folder_service import FolderService
 from app.services.tier_service import TierService
 from app.services.user_service import UserService
 
@@ -19,6 +20,7 @@ __all__ = [
     "BusinessRuleError",
     "ConflictError",
     "FileService",
+    "FolderService",
     "NotFoundError",
     "PermissionDeniedError",
     "ServiceError",
