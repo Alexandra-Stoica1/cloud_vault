@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import NoReturn
 
@@ -8,6 +9,8 @@ from app.models import Tier, TierType
 from app.repositories.interfaces import TierRepositoryProtocol, UnitOfWork
 from app.schemas.tier import TierRequest, TierResponse
 from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
+
+logger = logging.getLogger(__name__)
 
 TIER_NOT_FOUND = "Tier not found."
 TYPE_TAKEN = "A tier with this type already exists."
@@ -42,7 +45,9 @@ class TierService:
         """All tiers, cheapest first."""
         cached = self.cache.get(ALL_TIERS_KEY)
         if cached is not None:
+            logger.debug("Cache hit: %s", ALL_TIERS_KEY)
             return cached
+        logger.debug("Cache miss: %s, loading the tiers", ALL_TIERS_KEY)
         tiers = tuple(
             TierResponse.model_validate(tier) for tier in self.tiers.get_all()
         )
@@ -53,7 +58,9 @@ class TierService:
         key = tier_key(tier_id)
         cached = self.cache.get(key)
         if cached is not None:
+            logger.debug("Cache hit: %s", key)
             return cached
+        logger.debug("Cache miss: %s", key)
         result = TierResponse.model_validate(self._get_tier(tier_id))
         self.cache.set(key, result)
         return result
@@ -73,6 +80,7 @@ class TierService:
         except IntegrityError as error:
             self._raise_type_taken(error)
         self._clear_cache()
+        logger.info("Tier %s (%s) created", tier.id, tier.type)
         return TierResponse.model_validate(tier)
 
     def update(self, tier_id: uuid.UUID, values: TierRequest) -> TierResponse:
@@ -96,6 +104,7 @@ class TierService:
         except IntegrityError as error:
             self._raise_type_taken(error)
         self._clear_cache()
+        logger.info("Tier %s (%s) updated", tier.id, tier.type)
         return TierResponse.model_validate(tier)
 
     def delete(self, tier_id: uuid.UUID) -> None:
@@ -112,6 +121,7 @@ class TierService:
         self.tiers.delete(tier)
         self.session.commit()
         self._clear_cache()
+        logger.info("Tier %s (%s) deleted", tier.id, tier.type)
 
     def _get_tier(self, tier_id: uuid.UUID) -> Tier:
         tier = self.tiers.get_by_id(tier_id)
@@ -129,6 +139,7 @@ class TierService:
     def _clear_cache(self) -> None:
         # After the commit, so a concurrent read cannot cache the old data again.
         self.cache.delete_prefix(CACHE_PREFIX)
+        logger.debug("Tier cache cleared")
 
     def _raise_type_taken(self, error: IntegrityError) -> NoReturn:
         """Another request saved the same type in the meantime."""

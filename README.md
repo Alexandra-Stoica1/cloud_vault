@@ -235,3 +235,38 @@ For data-only migrations (seed data), create an empty revision and write the ins
 ```bash
 alembic revision -m "seed bonus rules"
 ```
+
+## Logs
+
+The application uses the standard `logging` module, configured in `app/core/logging.py`.
+Every module has its own logger (`logging.getLogger(__name__)`).
+
+- **File:** all records go to `logs/app.log`, including the uvicorn server logs.
+  - At midnight the file is archived as `app.log.YYYY-MM-DD`.
+  - Only the last `LOG_RETENTION_DAYS` archives are kept.
+- **Console:** the same records, while the server runs.
+- **Slack:** `ERROR` and `CRITICAL` records (unhandled errors, HTTP 500) are also posted to a Slack channel.
+  - The message is short: level, logger, message and exception type. The traceback stays in the file.
+  - The same error is posted at most once every `SLACK_ALERT_INTERVAL_SECONDS`.
+  - Messages are sent from a background thread, so Slack never slows down a request.
+  - If Slack is unreachable, only a warning is written to the file.
+
+| Level | Used for |
+|---|---|
+| `DEBUG` | cache hits and misses, token refreshes (only with `LOG_LEVEL=DEBUG`) |
+| `INFO` | sign-ins, created, updated and deleted users, buckets, files and tiers; refused requests (4xx) |
+| `WARNING` | reuse of a revoked refresh token, non-admins trying the admin pages |
+| `ERROR` | unhandled errors, with the traceback |
+
+Passwords, tokens and e-mail addresses are never logged, only ids.
+
+### Slack alerts
+
+1. Create a Slack app at https://api.slack.com/apps (*From scratch*).
+2. Enable **Incoming Webhooks** and add a webhook for the channel.
+3. Put the URL in `.env` as `SLACK_WEBHOOK_URL`. Never commit it: anyone with the URL can post in the channel.
+4. Send a test message:
+
+   ```bash
+   python -c "import logging; from app.core.config import get_settings; from app.core.logging import setup_logging; setup_logging(get_settings()); logging.getLogger('test').error('Slack test')"
+   ```

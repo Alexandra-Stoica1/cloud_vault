@@ -1,3 +1,4 @@
+import logging
 import secrets
 import uuid
 from collections.abc import Sequence
@@ -19,6 +20,8 @@ from app.services.exceptions import (
     NotFoundError,
     ServiceError,
 )
+
+logger = logging.getLogger(__name__)
 
 USER_NOT_FOUND = "User not found."
 EMAIL_TAKEN = "A user with this email already exists."
@@ -95,6 +98,7 @@ class UserService:
         except IntegrityError as error:
             self._raise_integrity_error(error)
         self.session.refresh(user)
+        logger.info("User %s created on the %s tier", user.id, tier)
         return user
 
     def update(
@@ -124,6 +128,7 @@ class UserService:
         except IntegrityError as error:
             self._raise_integrity_error(error)
         self.session.refresh(user)
+        logger.info("User %s updated", user.id)
         return user
 
     def delete(
@@ -141,6 +146,7 @@ class UserService:
         self.users.soft_delete(user)
         self.refresh_tokens.revoke_all_for_user(user.id)
         self.session.commit()
+        logger.info("User %s soft-deleted by %s", user.id, acting_user_id)
 
     def _check_unique(
         self, email: str, username: str, exclude_id: uuid.UUID | None = None

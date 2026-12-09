@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Sequence
 from typing import NoReturn
@@ -19,6 +20,8 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
+
+logger = logging.getLogger(__name__)
 
 FILE_NOT_FOUND = "File not found."
 BUCKET_NOT_FOUND = "The selected bucket does not exist."
@@ -112,6 +115,13 @@ class FileService:
         except IntegrityError as error:
             self._raise_integrity_error(error)
         self.session.refresh(file)
+        logger.info(
+            "File %s (%d bytes) uploaded to bucket %s by user %s",
+            file.id,
+            size_bytes,
+            bucket_id,
+            uploader_id,
+        )
         return file
 
     def update(
@@ -134,6 +144,7 @@ class FileService:
         except IntegrityError as error:
             self._raise_integrity_error(error)
         self.session.refresh(file)
+        logger.info("File %s updated", file.id)
         return file
 
     def _check_upload(self, bucket: Bucket, uploader: User, size_bytes: int) -> None:

@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Sequence
 from typing import NoReturn
@@ -17,6 +18,7 @@ from app.services.exceptions import (
     PermissionDeniedError,
 )
 
+logger = logging.getLogger(__name__)
 BUCKET_NOT_FOUND = "Bucket not found."
 DUPLICATE_NAME = "This owner already has a bucket with this name."
 
@@ -80,6 +82,9 @@ class BucketService:
         except IntegrityError as error:
             self._raise_duplicate_name(error)
         self.session.refresh(bucket)
+        logger.info(
+            "Bucket %s created by user %s (shared: %s)", bucket.id, owner_id, is_shared
+        )
         return bucket
 
     def update(
@@ -107,6 +112,7 @@ class BucketService:
         except IntegrityError as error:
             self._raise_duplicate_name(error)
         self.session.refresh(bucket)
+        logger.info("Bucket %s updated", bucket.id)
         return bucket
 
     def count_contents(self, bucket_id: uuid.UUID) -> tuple[int, int]:
@@ -128,6 +134,11 @@ class BucketService:
         # TODO: also delete the objects from MinIO once file uploads are stored there.
         self.buckets.delete(bucket)
         self.session.commit()
+        logger.info(
+            "Bucket %s deleted with its folders and files by %s",
+            bucket_id,
+            acting_user_id or "an admin",
+        )
 
     @staticmethod
     def _can_access(bucket: Bucket, user_id: uuid.UUID) -> bool:
