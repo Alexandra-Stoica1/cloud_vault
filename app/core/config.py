@@ -1,4 +1,6 @@
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +33,11 @@ class Settings(BaseSettings):
     # In-memory cache of the services: entry lifetime and maximum number of entries.
     cache_ttl_seconds: int = Field(default=300, ge=1)
     cache_max_size: int = Field(default=1024, ge=1)
+
+    # Logs: minimum level, folder of the daily files and how many old files are kept.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_dir: Path = Path("logs")
+    log_retention_days: int = Field(default=14, ge=1)
 
     @property
     def sqlalchemy_database_url(self) -> str:
