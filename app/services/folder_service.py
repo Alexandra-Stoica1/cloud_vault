@@ -97,6 +97,16 @@ class FolderService:
         logger.info("Folder %s updated by user %s", folder.id, user_id)
         return folder
 
+    def delete(self, folder_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        """Delete the folder with all its subfolders."""
+        folder = self._get_editable(folder_id, user_id)
+        # TODO: delete the files of the folder and of its subfolders: their rows, the
+        # bucket's used_bytes, and their objects from MinIO once uploads are stored 
+        # there. Until then the database keeps the files and moves them to the bucket root.
+        self.folders.delete(folder)
+        self.session.commit()
+        logger.info("Folder %s deleted by user %s", folder_id, user_id)
+
     def _check_parent(
         self, bucket_id: uuid.UUID, parent_id: uuid.UUID | None
     ) -> Folder | None:

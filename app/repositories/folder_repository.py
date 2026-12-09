@@ -60,3 +60,8 @@ class FolderRepository:
         folder.parent_id = parent_id
         self.session.flush()
         return folder
+
+    def delete(self, folder: Folder) -> None:
+        """The subfolders are deleted by the database (ON DELETE CASCADE)."""
+        self.session.delete(folder)
+        self.session.flush()

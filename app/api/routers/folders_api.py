@@ -53,3 +53,12 @@ def update_folder(
         folder_id, user.id, name=body.name, parent_id=body.parent_id
     )
     return FolderResponse.model_validate(folder)
+
+
+@router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_folder(
+    folder_id: uuid.UUID, folders: FolderServiceDep, user: CurrentUser
+) -> None:
+    """Delete the folder with its subfolders. 403 if the user is not the bucket owner
+    or the folder creator, 404 if it does not exist or the bucket is not accessible."""
+    folders.delete(folder_id, user.id)
