@@ -29,3 +29,28 @@ class FolderRepository:
     def get_by_bucket(self, bucket_id: uuid.UUID) -> Sequence[Folder]:
         stmt = select(Folder).where(Folder.bucket_id == bucket_id).order_by(Folder.name)
         return self.session.scalars(stmt).all()
+
+    def get_by_name(
+        self, bucket_id: uuid.UUID, parent_id: uuid.UUID | None, name: str
+    ) -> Folder | None:
+        """The folder with this name on one level (parent_id None = bucket root)."""
+        stmt = select(Folder).where(
+            Folder.bucket_id == bucket_id,
+            Folder.parent_id.is_not_distinct_from(parent_id),
+            Folder.name == name,
+        )
+        return self.session.scalars(stmt).first()
+
+    def add(
+        self,
+        bucket_id: uuid.UUID,
+        parent_id: uuid.UUID | None,
+        name: str,
+        created_by: uuid.UUID,
+    ) -> Folder:
+        folder = Folder(
+            bucket_id=bucket_id, parent_id=parent_id, name=name, created_by=created_by
+        )
+        self.session.add(folder)
+        self.session.flush()
+        return folder

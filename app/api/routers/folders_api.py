@@ -1,10 +1,10 @@
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 
 from app.api.container import FolderServiceDep
 from app.api.deps import CurrentUser
-from app.schemas import FolderResponse
+from app.schemas import FolderRequest, FolderResponse
 
 router = APIRouter(prefix="/api", tags=["folders API"])
 
@@ -17,3 +17,22 @@ def get_folders(bucket_id: uuid.UUID, folders: FolderServiceDep, user: CurrentUs
         FolderResponse.model_validate(folder)
         for folder in folders.list_by_bucket(bucket_id, user.id)
     ]
+
+
+@router.post(
+    "/buckets/{bucket_id}/folders",
+    response_model=FolderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_folder(
+    bucket_id: uuid.UUID,
+    body: FolderRequest,
+    folders: FolderServiceDep,
+    user: CurrentUser,
+):
+    """Create a folder at the bucket root (parent_id null) or inside another folder.
+    404 for an inaccessible bucket or an unknown parent, 409 if the name is taken."""
+    folder = folders.create(
+        bucket_id, user.id, name=body.name, parent_id=body.parent_id
+    )
+    return FolderResponse.model_validate(folder)
