@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request, status
@@ -21,11 +22,20 @@ STATUS_BY_ERROR: dict[type[ServiceError], int] = {
     ConflictError: status.HTTP_409_CONFLICT,
 }
 
+logger = logging.getLogger(__name__)
+
 
 async def service_error_handler(request: Request, error: ServiceError) -> JSONResponse:
     status_code = next(
         (code for cls, code in STATUS_BY_ERROR.items() if isinstance(error, cls)),
         status.HTTP_400_BAD_REQUEST,
+    )
+    logger.info(
+        "%s %s refused with %s: %s",
+        request.method,
+        request.url.path,
+        status_code,
+        error.message,
     )
     headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
     return JSONResponse(
