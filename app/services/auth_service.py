@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +19,8 @@ from app.repositories.interfaces import (
 )
 from app.services.exceptions import AuthenticationError, PermissionDeniedError
 from app.services.user_service import UserService
+
+logger = logging.getLogger(__name__)
 
 INVALID_CREDENTIALS = "Invalid email or password."
 INVALID_REFRESH_TOKEN = "Invalid or expired refresh token."
@@ -53,6 +56,8 @@ class AuthService:
         user = self._authenticate(email, password)
         tokens = self._issue_tokens(user)
         self.session.commit()
+
+        logger.info("User %s signed in", user.id)
         return tokens
 
     def admin_login(self, email: str, password: str) -> tuple[str, int]:
@@ -61,7 +66,9 @@ class AuthService:
         """
         user = self._authenticate(email, password)
         if not user.is_admin:
+            logger.warning("User %s tried to sign in to the admin pages", user.id)
             raise PermissionDeniedError(NOT_AN_ADMIN)
+        logger.info("Admin %s signed in to the admin pages", user.id)
         return create_access_token(
             user.id,
             token_type=ADMIN_SESSION_TOKEN,
@@ -76,6 +83,10 @@ class AuthService:
             # A revoked token was used again: it may have been stolen. Log the user out everywhere.
             self.refresh_tokens.revoke_all_for_user(stored.user_id)
             self.session.commit()
+            logger.warning(
+                "A revoked refresh token was reused; all sessions of user %s were revoked",
+                stored.user_id,
+            )
             raise AuthenticationError(INVALID_REFRESH_TOKEN)
         if stored.expires_at <= datetime.now(UTC):
             raise AuthenticationError(INVALID_REFRESH_TOKEN)
@@ -86,6 +97,7 @@ class AuthService:
         self.refresh_tokens.revoke(stored)
         tokens = self._issue_tokens(stored.user)
         self.session.commit()
+        logger.debug("Tokens refreshed for user %s", stored.user_id)
         return tokens
 
     def logout(self, refresh_token: str) -> None:
@@ -93,6 +105,7 @@ class AuthService:
         stored = self.refresh_tokens.get_by_hash(hash_token(refresh_token))
         if stored is not None and not stored.revoked:
             self.refresh_tokens.revoke(stored)
+            logger.info("User %s signed out", stored.user_id)
             self.session.commit()
 
     def _authenticate(self, email: str, password: str) -> User:
@@ -100,6 +113,10 @@ class AuthService:
         # Always run one password check, so unknown e-mails are not faster to reject.
         password_hash = user.password_hash if user else dummy_password_hash()
         if not verify_password(password, password_hash) or user is None:
+            if user is None:
+                logger.info("Sign-in failed: unknown e-mail")
+            else:
+                logger.info("Sign-in failed for user %s: wrong password", user.id)
             raise AuthenticationError(INVALID_CREDENTIALS)
         return user
 
