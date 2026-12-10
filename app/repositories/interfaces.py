@@ -158,6 +158,10 @@ class FileRepositoryProtocol(Protocol):
         status: str = FileStatus.READY,
     ) -> File: ...
 
+    def mark_ready(
+        self, file_id: uuid.UUID, mime_type: str | None, content_hash: str
+    ) -> bool: ...
+
     def update(
         self,
         file: File,
@@ -165,6 +169,8 @@ class FileRepositoryProtocol(Protocol):
         folder_id: uuid.UUID | None,
         is_public: bool,
     ) -> File: ...
+
+    def delete(self, file: File) -> None: ...
 
 
 @runtime_checkable

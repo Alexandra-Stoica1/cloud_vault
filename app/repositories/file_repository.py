@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.models import Bucket, File, FileStatus, User
@@ -91,6 +91,20 @@ class FileRepository:
         self.session.flush()
         return file
 
+    def mark_ready(
+        self, file_id: uuid.UUID, mime_type: str | None, content_hash: str
+    ) -> bool:
+        """Pending -> ready in a single UPDATE. Of two confirms running at the same time
+        only one changes the row; False means the file was not pending anymore."""
+        result = self.session.execute(
+            update(File)
+            .where(File.id == file_id, File.status == FileStatus.PENDING)
+            .values(
+                status=FileStatus.READY, mime_type=mime_type, content_hash=content_hash
+            )
+        )
+        return result.rowcount == 1
+
     def update(
         self,
         file: File,
@@ -103,3 +117,7 @@ class FileRepository:
         file.is_public = is_public
         self.session.flush()
         return file
+
+    def delete(self, file: File) -> None:
+        self.session.delete(file)
+        self.session.flush()
