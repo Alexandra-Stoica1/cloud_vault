@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.models import Bucket, File, FileStatus, User
@@ -136,3 +136,18 @@ class FileRepository:
     def delete(self, file: File) -> None:
         self.session.delete(file)
         self.session.flush()
+
+    def get_by_bucket(self, bucket_id: uuid.UUID) -> Sequence[File]:
+        """Every file of the bucket, uploads in progress included."""
+        stmt = select(File).where(File.bucket_id == bucket_id)
+        return self.session.scalars(stmt).all()
+
+    def get_in_folders(self, folder_ids: Sequence[uuid.UUID]) -> Sequence[File]:
+        """Every file directly in one of the folders, uploads in progress included."""
+        stmt = select(File).where(File.folder_id.in_(folder_ids))
+        return self.session.scalars(stmt).all()
+
+    def delete_many(self, file_ids: Sequence[uuid.UUID]) -> None:
+        """One DELETE for all of them; their shares go too (ON DELETE CASCADE)."""
+        if file_ids:
+            self.session.execute(delete(File).where(File.id.in_(file_ids)))

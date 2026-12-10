@@ -27,6 +27,12 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
+from app.services.file_objects import (
+    build_file_key,
+    build_upload_key,
+    remove_objects,
+    stored_key,
+)
 from app.storage import ObjectStorageProtocol, PresignedDownload, PresignedUpload
 
 logger = logging.getLogger(__name__)
@@ -84,17 +90,6 @@ CONSTRAINT_ERRORS: dict[str, tuple[type[ServiceError], str]] = {
     "uq_files_bucket_id_folder_id_filename": (ConflictError, NAME_TAKEN),
 }
 DEFAULT_ERROR = (BusinessRuleError, "The file could not be saved.")
-
-
-def build_file_key(file_id: uuid.UUID) -> str:
-    """Object key of a confirmed file. Built from the id only: renaming or moving the file
-    never moves its object, and two files with the same name never collide."""
-    return f"files/{file_id}"
-
-
-def build_upload_key(file_id: uuid.UUID) -> str:
-    """Where an upload lands before it is confirmed; then it is copied to its file_key."""
-    return f"uploads/{file_id}"
 
 
 @dataclass(frozen=True)
@@ -367,23 +362,14 @@ class FileService:
         # Read before the delete: the deleted object cannot be used after the commit.
         file_id, bucket_id, size_bytes = file.id, file.bucket_id, file.size_bytes
         ready = file.status == FileStatus.READY
-        # A confirmed file lives in files/, an upload in progress in uploads/.
-        key = file.file_key if ready else build_upload_key(file_id)
+        key = stored_key(file)
 
         self.files.delete(file)
         # Only confirmed files were added to used_bytes.
         if ready:
             self.buckets.add_used_bytes(bucket_id, -size_bytes)
         self.session.commit()
-
-        try:
-            self.storage.delete(key)
-        except Exception:
-            logger.exception(
-                "Object %s of the deleted file %s could not be removed from MinIO",
-                key,
-                file_id,
-            )
+        remove_objects(self.storage, [key])
         logger.info("File %s deleted from bucket %s", file_id, bucket_id)
 
     def _add_pending(
