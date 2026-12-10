@@ -13,7 +13,13 @@ from app.schemas.bucket import (
     BucketUpdate,
     BucketViewModel,
 )
-from app.schemas.file import FileViewModel
+from app.schemas.file import (
+    FileResponse,
+    FileUploadRequest,
+    FileUploadResponse,
+    FileViewModel,
+    PresignedUploadResponse,
+)
 from app.schemas.folder import FolderRequest, FolderResponse
 from app.schemas.tier import TierRequest, TierResponse
 from app.schemas.user import UserViewModel
@@ -24,11 +30,15 @@ __all__ = [
     "BucketResponse",
     "BucketUpdate",
     "BucketViewModel",
+    "FileResponse",
+    "FileUploadRequest",
+    "FileUploadResponse",
     "FileViewModel",
     "FolderRequest",
     "FolderResponse",
     "LoginRequest",
     "LogoutRequest",
+    "PresignedUploadResponse",
     "RefreshRequest",
     "RegisterRequest",
     "TierRequest",

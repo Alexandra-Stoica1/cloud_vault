@@ -1,9 +1,74 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import File
+from app.schemas.folder import RESERVED_NAMES
+
+
+class FileUploadRequest(BaseModel):
+    """Step 1 of an upload: the file the browser is about to send."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=0)
+    # File.type from the browser; empty when the browser does not know the type.
+    content_type: str | None = Field(
+        default=None, max_length=255, pattern=r"^[\w.+-]+/[\w.+-]+$"
+    )
+    folder_id: uuid.UUID | None = None  # null = bucket root
+
+    @field_validator("filename")
+    @classmethod
+    def check_filename(cls, filename: str) -> str:
+        if (
+            filename in RESERVED_NAMES
+            or "/" in filename
+            or "\\" in filename
+            or filename.endswith(".")
+        ):
+            raise ValueError(
+                "The name cannot be '.' or '..', end with '.' or contain '/' or '\\'."
+            )
+        return filename
+
+    @field_validator("content_type", mode="before")
+    @classmethod
+    def empty_content_type(cls, content_type: str | None) -> str | None:
+        if isinstance(content_type, str):
+            content_type = content_type.strip().lower()
+        return content_type or None
+
+
+class FileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    bucket_id: uuid.UUID
+    folder_id: uuid.UUID | None
+    uploader_id: uuid.UUID | None
+    filename: str
+    size_bytes: int
+    mime_type: str | None
+    status: str
+    created_at: datetime
+
+
+class PresignedUploadResponse(BaseModel):
+    """POST every field to url as multipart/form-data, then the file last, as "file"."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    url: str
+    fields: dict[str, str]
+    expires_at: datetime
+
+
+class FileUploadResponse(BaseModel):
+    file: FileResponse
+    upload: PresignedUploadResponse
 
 
 class FileViewModel(BaseModel):
