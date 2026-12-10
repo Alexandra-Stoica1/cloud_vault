@@ -8,6 +8,7 @@ from app.schemas import (
     FileResponse,
     FileUploadRequest,
     FileUploadResponse,
+    PresignedDownloadResponse,
     PresignedUploadResponse,
 )
 
@@ -71,3 +72,14 @@ def confirm_upload(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser)
     503 if the file storage is not available.
     """
     return FileResponse.model_validate(files.confirm_upload(file_id, user.id))
+
+
+@router.get("/files/{file_id}/download", response_model=PresignedDownloadResponse)
+def download_file(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser):
+    """A short-lived link (download_url_expires_seconds) that downloads the file from
+    MinIO under its original name. 404 if the file does not exist, is not confirmed yet,
+    or the user has no access to its bucket.
+    """
+    return PresignedDownloadResponse.model_validate(
+        files.get_download(file_id, user.id)
+    )

@@ -18,6 +18,7 @@ from app.schemas.file import (
     FileUploadRequest,
     FileUploadResponse,
     FileViewModel,
+    PresignedDownloadResponse,
     PresignedUploadResponse,
 )
 from app.schemas.folder import FolderRequest, FolderResponse
@@ -38,6 +39,7 @@ __all__ = [
     "FolderResponse",
     "LoginRequest",
     "LogoutRequest",
+    "PresignedDownloadResponse",
     "PresignedUploadResponse",
     "RefreshRequest",
     "RegisterRequest",

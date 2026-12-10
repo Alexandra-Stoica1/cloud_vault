@@ -27,7 +27,7 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
-from app.storage import ObjectStorageProtocol, PresignedUpload
+from app.storage import ObjectStorageProtocol, PresignedDownload, PresignedUpload
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ class FileService:
     def list_in_folder(
         self, bucket_id: uuid.UUID, user_id: uuid.UUID, folder_id: uuid.UUID | None
     ) -> Sequence[File]:
-        """The confirmed files directly in one folder of the bucket. 
+        """The confirmed files directly in one folder of the bucket.
         404 if the user has no access to the bucket or the folder does not
         exist; unconfirmed uploads are not listed."""
         self.bucket_service.get_accessible(bucket_id, user_id)
@@ -249,6 +249,14 @@ class FileService:
         )
         return file
 
+    def get_download(self, file_id: uuid.UUID, user_id: uuid.UUID) -> PresignedDownload:
+        """A short-lived link that downloads the file under its name. Anyone with access
+        to the bucket may download; unconfirmed uploads cannot be downloaded."""
+        file = self._get_ready(file_id, user_id)
+        download = self.storage.presign_download(file.file_key, filename=file.filename)
+        logger.info("Download link for file %s given to user %s", file.id, user_id)
+        return download
+
     def create(
         self,
         bucket_id: uuid.UUID,
@@ -324,6 +332,17 @@ class FileService:
         otherwise, so other users do not learn that an unconfirmed upload exists."""
         file = self.files.get_by_id(file_id)
         if file is None or file.uploader_id != user_id:
+            raise NotFoundError(FILE_NOT_FOUND)
+        try:
+            self.bucket_service.get_accessible(file.bucket_id, user_id)
+        except NotFoundError:
+            raise NotFoundError(FILE_NOT_FOUND) from None
+        return file
+
+    def _get_ready(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
+        """A confirmed file in a bucket the user can access. 404 otherwise."""
+        file = self.files.get_by_id(file_id)
+        if file is None or file.status != FileStatus.READY:
             raise NotFoundError(FILE_NOT_FOUND)
         try:
             self.bucket_service.get_accessible(file.bucket_id, user_id)

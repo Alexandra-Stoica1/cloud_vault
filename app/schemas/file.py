@@ -117,3 +117,12 @@ class FileViewModel(BaseModel):
             # NULL when the uploader's account was deleted.
             uploader_username=file.uploader.username if file.uploader else None,
         )
+
+
+class PresignedDownloadResponse(BaseModel):
+    """Open url in the browser before expires_at: it downloads the file under its name."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    url: str
+    expires_at: datetime
