@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -73,12 +74,12 @@ class S3ObjectStorage:
 
     def read_start(self, key: str, length: int) -> bytes:
         response = self._internal.get_object(Bucket=self._bucket, Key=key)
-        with response["Body"] as body:
+        with closing(response["Body"]) as body:
             return body.read(length)
 
     def iter_chunks(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
         response = self._internal.get_object(Bucket=self._bucket, Key=key)
-        with response["Body"] as body:
+        with closing(response["Body"]) as body:
             yield from body.iter_chunks(chunk_size)
 
     def copy(self, source_key: str, target_key: str) -> None:
