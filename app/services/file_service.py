@@ -57,6 +57,18 @@ BLOCKED_EXTENSIONS = frozenset(
 BLOCKED_MIME_TYPES = frozenset({"application/x-msdownload", "application/x-executable"})
 # filetype looks at most at the first 8192 bytes of a file.
 SIGNATURE_BYTES = 8192
+# Types the browser shows without running any code: images, PDF, video and audio.
+# Anything else (HTML, SVG, archives...) is always downloaded.
+INLINE_TYPES = frozenset(
+    {
+        "image/apng", "image/avif", "image/bmp", "image/gif", "image/jpeg",
+        "image/png", "image/webp", "image/x-icon",
+        "application/pdf",
+        "video/mp4", "video/quicktime", "video/webm", "video/x-m4v",
+        "audio/aac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/x-flac",
+        "audio/x-wav",
+    }
+)  # fmt: skip
 # How long an unconfirmed upload keeps its space. After it MinIO deletes the object
 # (the lifecycle rule in docker/minio/init.sh), so the upload can no longer be confirmed.
 PENDING_UPLOAD_TTL = timedelta(days=1)
@@ -249,12 +261,28 @@ class FileService:
         )
         return file
 
-    def get_download(self, file_id: uuid.UUID, user_id: uuid.UUID) -> PresignedDownload:
-        """A short-lived link that downloads the file under its name. Anyone with access
-        to the bucket may download; unconfirmed uploads cannot be downloaded."""
+    def get_download(
+        self, file_id: uuid.UUID, user_id: uuid.UUID, inline: bool = False
+    ) -> PresignedDownload:
+        """A short-lived link to the file under its name. Anyone with access to the bucket
+        may use it; unconfirmed uploads cannot be downloaded. With `inline`, images, PDFs,
+        video and audio open in the browser; any other type is still downloaded."""
         file = self._get_ready(file_id, user_id)
-        download = self.storage.presign_download(file.file_key, filename=file.filename)
-        logger.info("Download link for file %s given to user %s", file.id, user_id)
+        inline = inline and file.mime_type in INLINE_TYPES
+        download = self.storage.presign_download(
+            file.file_key,
+            filename=file.filename,
+            inline=inline,
+            # The type stored in the database (detected on confirm), not the one the
+            # browser declared at upload, which MinIO keeps with the object.
+            content_type=file.mime_type if inline else None,
+        )
+        logger.info(
+            "%s link for file %s given to user %s",
+            "Inline" if inline else "Download",
+            file.id,
+            user_id,
+        )
         return download
 
     def create(

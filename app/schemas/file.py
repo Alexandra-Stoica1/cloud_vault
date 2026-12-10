@@ -120,9 +120,11 @@ class FileViewModel(BaseModel):
 
 
 class PresignedDownloadResponse(BaseModel):
-    """Open url in the browser before expires_at: it downloads the file under its name."""
+    """Use url before expires_at. inline true: it can be shown in the page (<img>, <video>,
+    <audio>, <iframe> for PDF); false: opening it downloads the file under its name."""
 
     model_config = ConfigDict(from_attributes=True)
 
     url: str
     expires_at: datetime
+    inline: bool

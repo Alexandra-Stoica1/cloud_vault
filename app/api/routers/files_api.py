@@ -75,11 +75,18 @@ def confirm_upload(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser)
 
 
 @router.get("/files/{file_id}/download", response_model=PresignedDownloadResponse)
-def download_file(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser):
-    """A short-lived link (download_url_expires_seconds) that downloads the file from
-    MinIO under its original name. 404 if the file does not exist, is not confirmed yet,
-    or the user has no access to its bucket.
+def download_file(
+    file_id: uuid.UUID,
+    files: FileServiceDep,
+    user: CurrentUser,
+    inline: bool = False,
+):
+    """A short-lived link (download_url_expires_seconds) to the file in MinIO. Without
+    inline it downloads the file under its original name. With inline=true, images, PDFs,
+    video and audio open in the browser; other types are still downloaded, and the
+    response says which one it is (inline). 404 if the file does not exist, is not
+    confirmed yet, or the user has no access to its bucket.
     """
     return PresignedDownloadResponse.model_validate(
-        files.get_download(file_id, user.id)
+        files.get_download(file_id, user.id, inline=inline)
     )
