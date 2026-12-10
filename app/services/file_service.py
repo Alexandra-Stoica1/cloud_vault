@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
-from typing import NoReturn
+from typing import BinaryIO, NoReturn
 
 import filetype
 from sqlalchemy.exc import IntegrityError
@@ -92,7 +92,7 @@ def build_file_key(file_id: uuid.UUID) -> str:
 
 
 def build_upload_key(file_id: uuid.UUID) -> str:
-    """Where the browser uploads the file; it is copied to its file_key on confirm."""
+    """Where an upload lands before it is confirmed; then it is copied to its file_key."""
     return f"uploads/{file_id}"
 
 
@@ -142,8 +142,8 @@ class FileService:
     def list_in_folder(
         self, bucket_id: uuid.UUID, user_id: uuid.UUID, folder_id: uuid.UUID | None
     ) -> Sequence[File]:
-        """The confirmed files directly in one folder of the bucket.
-        404 if the user has no access to the bucket or the folder does not
+        """The confirmed files directly in one folder of the bucket (folder_id None =
+        bucket root). 404 if the user has no access to the bucket or the folder does not
         exist; unconfirmed uploads are not listed."""
         self.bucket_service.get_accessible(bucket_id, user_id)
         self._check_folder(folder_id, bucket_id)
@@ -161,17 +161,7 @@ class FileService:
         """Step 1 of an upload: save the file as pending and sign the form the browser
         uploads it with. The upload is checked, and the file becomes ready, on confirm."""
         bucket = self.bucket_service.get_accessible(bucket_id, user.id)
-        if PurePath(filename).suffix.lower() in BLOCKED_EXTENSIONS:
-            raise BusinessRuleError(BLOCKED_TYPE)
-        limit = min(user.tier.max_file_size_bytes, self.max_upload_bytes)
-        if size_bytes > limit:
-            raise BusinessRuleError(
-                f"The file is larger than the {format_size(limit)} limit."
-            )
-        self._check_folder(folder_id, bucket_id)
-        if self.files.get_ready_by_name(bucket_id, folder_id, filename) is not None:
-            raise ConflictError(NAME_TAKEN)
-        self._check_quota(bucket, size_bytes)
+        self._check_new_file(bucket, user, filename, size_bytes, folder_id)
 
         file_id = uuid.uuid4()
         content_type = content_type or DEFAULT_CONTENT_TYPE
@@ -179,23 +169,9 @@ class FileService:
         upload = self.storage.presign_upload(
             build_upload_key(file_id), size_bytes=size_bytes, content_type=content_type
         )
-        try:
-            file = self.files.add(
-                file_id=file_id,
-                file_key=build_file_key(file_id),
-                filename=filename,
-                size_bytes=size_bytes,
-                bucket_id=bucket_id,
-                uploader_id=user.id,
-                # What the browser declared; replaced on confirm by the detected type.
-                mime_type=content_type,
-                folder_id=folder_id,
-                status=FileStatus.PENDING,
-            )
-            self.session.commit()
-        except IntegrityError as error:
-            self._raise_integrity_error(error)
-        self.session.refresh(file)
+        file = self._add_pending(
+            file_id, bucket_id, user.id, filename, size_bytes, content_type, folder_id
+        )
         logger.info(
             "Upload of file %s (%d bytes) started in bucket %s by user %s",
             file.id,
@@ -206,60 +182,10 @@ class FileService:
         return StartedUpload(file=file, upload=upload)
 
     def confirm_upload(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
-        """Last step of an upload, after the browser uploaded the file to MinIO: check the
-        object, copy it to the file's key and mark the file ready. A file that is already
-        ready is returned unchanged, so the client can safely retry."""
+        """Last step of an upload, after the browser uploaded the file to MinIO. A file
+        that is already ready is returned unchanged, so the client can safely retry."""
         file = self._get_own_upload(file_id, user_id)
-        if file.status == FileStatus.READY:
-            return file
-        if file.created_at < datetime.now(UTC) - PENDING_UPLOAD_TTL:
-            raise BusinessRuleError(UPLOAD_EXPIRED)
-
-        upload_key = build_upload_key(file.id)
-        info = self.storage.stat(upload_key)
-        if info is None:
-            raise BusinessRuleError(NOT_UPLOADED)
-        # The signed form only accepts the announced size; checked again to be sure.
-        if info.size_bytes != file.size_bytes:
-            self._reject_upload(file, upload_key, SIZE_MISMATCH)
-        # The real type comes from the content, not from the name or the browser.
-        detected = filetype.guess(self.storage.read_start(upload_key, SIGNATURE_BYTES))
-        if detected is not None and detected.mime in BLOCKED_MIME_TYPES:
-            self._reject_upload(file, upload_key, BLOCKED_TYPE)
-        if (
-            self.files.get_ready_by_name(file.bucket_id, file.folder_id, file.filename)
-            is not None
-        ):
-            raise ConflictError(NAME_TAKEN)
-
-        digest = hashlib.sha256()
-        for chunk in self.storage.iter_chunks(upload_key):
-            digest.update(chunk)
-
-        self.storage.copy(upload_key, file.file_key)
-        try:
-            # Formats filetype does not know (e.g. text) keep the type the browser declared.
-            confirmed = self.files.mark_ready(
-                file.id,
-                mime_type=detected.mime if detected is not None else file.mime_type,
-                content_hash=digest.hexdigest(),
-            )
-            if confirmed:
-                self.buckets.add_used_bytes(file.bucket_id, file.size_bytes)
-            self.session.commit()
-        except IntegrityError as error:
-            # Another file with the same name was confirmed in the meantime.
-            self.storage.delete(file.file_key)
-            self._raise_integrity_error(error)
-        self.storage.delete(upload_key)
-        self.session.refresh(file)
-        logger.info(
-            "Upload of file %s (%d bytes) confirmed by user %s",
-            file.id,
-            file.size_bytes,
-            user_id,
-        )
-        return file
+        return self._confirm(file)
 
     def get_download(
         self, file_id: uuid.UUID, user_id: uuid.UUID, inline: bool = False
@@ -290,47 +216,51 @@ class FileService:
         bucket_id: uuid.UUID,
         uploader_id: uuid.UUID,
         filename: str,
+        content: BinaryIO,
         size_bytes: int,
-        mime_type: str | None = None,
+        content_type: str | None = None,
         folder_id: uuid.UUID | None = None,
         is_public: bool = False,
     ) -> File:
-        """Save the file metadata and add its size to the bucket, in one transaction."""
+        """Admin pages: upload a file on behalf of a user, through the server. It follows
+        the same steps as an upload from the API: saved as pending, uploaded to MinIO
+        (by the API instead of the browser), then confirmed with the same checks."""
         bucket = self.buckets.get_by_id(bucket_id)
         if bucket is None:
             raise NotFoundError(BUCKET_NOT_FOUND)
         uploader = self.users.get_by_id(uploader_id)
         if uploader is None:
             raise NotFoundError(UPLOADER_NOT_FOUND)
-        self._check_upload(bucket, uploader, size_bytes)
-        self._check_folder(folder_id, bucket_id)
+        # Personal bucket: only the owner. Shared bucket: the owner and the members.
+        allowed_ids = {bucket.owner_id} | {member.user_id for member in bucket.members}
+        if uploader.id not in allowed_ids:
+            raise PermissionDeniedError(
+                f"{uploader.username} has no access to the bucket '{bucket.name}'."
+            )
+        self._check_new_file(bucket, uploader, filename, size_bytes, folder_id)
 
         file_id = uuid.uuid4()
-        try:
-            file = self.files.add(
-                file_id=file_id,
-                file_key=build_file_key(file_id),
-                filename=filename,
-                size_bytes=size_bytes,
-                bucket_id=bucket_id,
-                uploader_id=uploader_id,
-                mime_type=mime_type,
-                folder_id=folder_id,
-                is_public=is_public,
-            )
-            self.buckets.add_used_bytes(bucket_id, size_bytes)
-            self.session.commit()
-        except IntegrityError as error:
-            self._raise_integrity_error(error)
-        self.session.refresh(file)
-        logger.info(
-            "File %s (%d bytes) uploaded to bucket %s by user %s",
-            file.id,
-            size_bytes,
+        content_type = content_type or DEFAULT_CONTENT_TYPE
+        file = self._add_pending(
+            file_id,
             bucket_id,
             uploader_id,
+            filename,
+            size_bytes,
+            content_type,
+            folder_id,
+            is_public=is_public,
         )
-        return file
+        try:
+            self.storage.upload(
+                build_upload_key(file_id), content, content_type=content_type
+            )
+        except Exception:
+            # MinIO failed: remove the pending file, so it does not keep its space.
+            self.files.delete(file)
+            self.session.commit()
+            raise
+        return self._confirm(file)
 
     def update(
         self,
@@ -353,6 +283,113 @@ class FileService:
             self._raise_integrity_error(error)
         self.session.refresh(file)
         logger.info("File %s updated", file.id)
+        return file
+
+    def _check_new_file(
+        self,
+        bucket: Bucket,
+        uploader: User,
+        filename: str,
+        size_bytes: int,
+        folder_id: uuid.UUID | None,
+    ) -> None:
+        """Checks before a file is saved as pending, for the API and the admin pages."""
+        if PurePath(filename).suffix.lower() in BLOCKED_EXTENSIONS:
+            raise BusinessRuleError(BLOCKED_TYPE)
+        limit = min(uploader.tier.max_file_size_bytes, self.max_upload_bytes)
+        if size_bytes > limit:
+            raise BusinessRuleError(
+                f"The file is larger than the {format_size(limit)} limit."
+            )
+        self._check_folder(folder_id, bucket.id)
+        if self.files.get_ready_by_name(bucket.id, folder_id, filename) is not None:
+            raise ConflictError(NAME_TAKEN)
+        self._check_quota(bucket, size_bytes)
+
+    def _add_pending(
+        self,
+        file_id: uuid.UUID,
+        bucket_id: uuid.UUID,
+        uploader_id: uuid.UUID,
+        filename: str,
+        size_bytes: int,
+        content_type: str,
+        folder_id: uuid.UUID | None,
+        is_public: bool = False,
+    ) -> File:
+        try:
+            file = self.files.add(
+                file_id=file_id,
+                file_key=build_file_key(file_id),
+                filename=filename,
+                size_bytes=size_bytes,
+                bucket_id=bucket_id,
+                uploader_id=uploader_id,
+                # What the uploader declared; replaced on confirm by the detected type.
+                mime_type=content_type,
+                folder_id=folder_id,
+                is_public=is_public,
+                status=FileStatus.PENDING,
+            )
+            self.session.commit()
+        except IntegrityError as error:
+            self._raise_integrity_error(error)
+        self.session.refresh(file)
+        return file
+
+    def _confirm(self, file: File) -> File:
+        """Check the object in uploads/, copy it to the file's key and mark the file
+        ready. Used by the API confirm and by the admin upload."""
+        if file.status == FileStatus.READY:
+            return file
+        if file.created_at < datetime.now(UTC) - PENDING_UPLOAD_TTL:
+            raise BusinessRuleError(UPLOAD_EXPIRED)
+
+        upload_key = build_upload_key(file.id)
+        info = self.storage.stat(upload_key)
+        if info is None:
+            raise BusinessRuleError(NOT_UPLOADED)
+        # The signed form only accepts the announced size; checked again to be sure.
+        if info.size_bytes != file.size_bytes:
+            self._reject_upload(file, upload_key, SIZE_MISMATCH)
+        # The real type comes from the content, not from the name or the browser.
+        detected = filetype.guess(self.storage.read_start(upload_key, SIGNATURE_BYTES))
+        if detected is not None and detected.mime in BLOCKED_MIME_TYPES:
+            self._reject_upload(file, upload_key, BLOCKED_TYPE)
+        if (
+            self.files.get_ready_by_name(file.bucket_id, file.folder_id, file.filename)
+            is not None
+        ):
+            raise ConflictError(NAME_TAKEN)
+
+        digest = hashlib.sha256()
+        for chunk in self.storage.iter_chunks(upload_key):
+            digest.update(chunk)
+
+        self.storage.copy(upload_key, file.file_key)
+        try:
+            # Formats filetype does not know (e.g. text) keep the declared type.
+            confirmed = self.files.mark_ready(
+                file.id,
+                mime_type=detected.mime if detected is not None else file.mime_type,
+                content_hash=digest.hexdigest(),
+            )
+            if confirmed:
+                self.buckets.add_used_bytes(file.bucket_id, file.size_bytes)
+            self.session.commit()
+        except IntegrityError as error:
+            # Another file with the same name was confirmed in the meantime.
+            self.storage.delete(file.file_key)
+            self._raise_integrity_error(error)
+        self.storage.delete(upload_key)
+        self.session.refresh(file)
+        logger.info(
+            "Upload of file %s (%d bytes) confirmed in bucket %s for user %s",
+            file.id,
+            file.size_bytes,
+            file.bucket_id,
+            file.uploader_id,
+        )
         return file
 
     def _get_own_upload(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
@@ -386,24 +423,6 @@ class FileService:
         self.session.commit()
         logger.warning("Upload of file %s rejected: %s", file.id, message)
         raise BusinessRuleError(message)
-
-    def _check_upload(self, bucket: Bucket, uploader: User, size_bytes: int) -> None:
-        # Personal bucket: only the owner. Shared bucket: the owner and the members.
-        allowed_ids = {bucket.owner_id} | {member.user_id for member in bucket.members}
-        if uploader.id not in allowed_ids:
-            raise PermissionDeniedError(
-                f"{uploader.username} has no access to the bucket '{bucket.name}'."
-            )
-
-        if size_bytes < 0:
-            raise BusinessRuleError(NEGATIVE_SIZE)
-        max_file_size = uploader.tier.max_file_size_bytes
-        if size_bytes > max_file_size:
-            raise BusinessRuleError(
-                f"The file is larger than the {format_size(max_file_size)} limit "
-                f"of the '{uploader.tier.type}' tier."
-            )
-        self._check_quota(bucket, size_bytes)
 
     def _check_quota(self, bucket: Bucket, size_bytes: int) -> None:
         """Only personal buckets count toward the owner's storage quota. Uploads not
