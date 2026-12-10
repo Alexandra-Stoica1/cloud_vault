@@ -84,6 +84,7 @@ class FileViewModel(BaseModel):
     content_hash: str | None = None
     is_duplicate: bool = False
     is_public: bool = False
+    status: str = ""
     created_at: datetime | None = None
 
     bucket_id: uuid.UUID | None = None
@@ -106,6 +107,7 @@ class FileViewModel(BaseModel):
             content_hash=file.content_hash,
             is_duplicate=file.is_duplicate,
             is_public=file.is_public,
+            status=file.status,
             created_at=file.created_at,
             bucket_id=file.bucket_id,
             folder_id=file.folder_id,
