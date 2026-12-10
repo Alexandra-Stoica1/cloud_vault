@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import uuid
 from collections.abc import Sequence
@@ -6,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
 from typing import NoReturn
 
+import filetype
 from sqlalchemy.exc import IntegrityError
 
 from app.core.formatting import format_size
@@ -37,6 +39,11 @@ FOLDER_OUTSIDE_BUCKET = "The selected folder does not belong to this bucket."
 NEGATIVE_SIZE = "The size cannot be negative."
 NAME_TAKEN = "A file with this name already exists here."
 BLOCKED_TYPE = "Executable files and scripts cannot be uploaded."
+NOT_UPLOADED = "The file was not uploaded yet."
+UPLOAD_EXPIRED = "The upload expired. Start it again."
+SIZE_MISMATCH = (
+    "The uploaded file does not have the announced size. Start the upload again."
+)
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 # Files that run when they are opened. Checked again on confirm, from the content itself.
@@ -46,6 +53,10 @@ BLOCKED_EXTENSIONS = frozenset(
         ".jar", ".msi", ".pif", ".ps1", ".scr", ".vbe", ".vbs", ".wsf",
     }
 )  # fmt: skip
+# Executables recognised from their content: Windows (PE: exe, dll, scr...) and Linux (ELF).
+BLOCKED_MIME_TYPES = frozenset({"application/x-msdownload", "application/x-executable"})
+# filetype looks at most at the first 8192 bytes of a file.
+SIGNATURE_BYTES = 8192
 # How long an unconfirmed upload keeps its space. After it MinIO deletes the object
 # (the lifecycle rule in docker/minio/init.sh), so the upload can no longer be confirmed.
 PENDING_UPLOAD_TTL = timedelta(days=1)
@@ -172,6 +183,62 @@ class FileService:
         )
         return StartedUpload(file=file, upload=upload)
 
+    def confirm_upload(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
+        """Last step of an upload, after the browser uploaded the file to MinIO: check the
+        object, copy it to the file's key and mark the file ready. A file that is already
+        ready is returned unchanged, so the client can safely retry."""
+        file = self._get_own_upload(file_id, user_id)
+        if file.status == FileStatus.READY:
+            return file
+        if file.created_at < datetime.now(UTC) - PENDING_UPLOAD_TTL:
+            raise BusinessRuleError(UPLOAD_EXPIRED)
+
+        upload_key = build_upload_key(file.id)
+        info = self.storage.stat(upload_key)
+        if info is None:
+            raise BusinessRuleError(NOT_UPLOADED)
+        # The signed form only accepts the announced size; checked again to be sure.
+        if info.size_bytes != file.size_bytes:
+            self._reject_upload(file, upload_key, SIZE_MISMATCH)
+        # The real type comes from the content, not from the name or the browser.
+        detected = filetype.guess(self.storage.read_start(upload_key, SIGNATURE_BYTES))
+        if detected is not None and detected.mime in BLOCKED_MIME_TYPES:
+            self._reject_upload(file, upload_key, BLOCKED_TYPE)
+        if (
+            self.files.get_ready_by_name(file.bucket_id, file.folder_id, file.filename)
+            is not None
+        ):
+            raise ConflictError(NAME_TAKEN)
+
+        digest = hashlib.sha256()
+        for chunk in self.storage.iter_chunks(upload_key):
+            digest.update(chunk)
+
+        self.storage.copy(upload_key, file.file_key)
+        try:
+            # Formats filetype does not know (e.g. text) keep the type the browser declared.
+            confirmed = self.files.mark_ready(
+                file.id,
+                mime_type=detected.mime if detected is not None else file.mime_type,
+                content_hash=digest.hexdigest(),
+            )
+            if confirmed:
+                self.buckets.add_used_bytes(file.bucket_id, file.size_bytes)
+            self.session.commit()
+        except IntegrityError as error:
+            # Another file with the same name was confirmed in the meantime.
+            self.storage.delete(file.file_key)
+            self._raise_integrity_error(error)
+        self.storage.delete(upload_key)
+        self.session.refresh(file)
+        logger.info(
+            "Upload of file %s (%d bytes) confirmed by user %s",
+            file.id,
+            file.size_bytes,
+            user_id,
+        )
+        return file
+
     def create(
         self,
         bucket_id: uuid.UUID,
@@ -241,6 +308,27 @@ class FileService:
         self.session.refresh(file)
         logger.info("File %s updated", file.id)
         return file
+
+    def _get_own_upload(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
+        """The file, if the user uploaded it and still has access to its bucket. 404
+        otherwise, so other users do not learn that an unconfirmed upload exists."""
+        file = self.files.get_by_id(file_id)
+        if file is None or file.uploader_id != user_id:
+            raise NotFoundError(FILE_NOT_FOUND)
+        try:
+            self.bucket_service.get_accessible(file.bucket_id, user_id)
+        except NotFoundError:
+            raise NotFoundError(FILE_NOT_FOUND) from None
+        return file
+
+    def _reject_upload(self, file: File, upload_key: str, message: str) -> NoReturn:
+        """The uploaded object breaks a rule: remove it and the pending file, so its space
+        is freed and the user starts the upload again."""
+        self.storage.delete(upload_key)
+        self.files.delete(file)
+        self.session.commit()
+        logger.warning("Upload of file %s rejected: %s", file.id, message)
+        raise BusinessRuleError(message)
 
     def _check_upload(self, bucket: Bucket, uploader: User, size_bytes: int) -> None:
         # Personal bucket: only the owner. Shared bucket: the owner and the members.
