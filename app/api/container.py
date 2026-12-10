@@ -128,18 +128,31 @@ def get_bucket_service(
     return BucketService(session, buckets, users)
 
 
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
+
+
 def get_file_service(
     session: DbSession,
     files: FileRepositoryDep,
     buckets: BucketRepositoryDep,
     folders: FolderRepositoryDep,
     users: UserRepositoryDep,
+    bucket_service: BucketServiceDep,
+    storage: ObjectStorageDep,
 ) -> FileService:
-    return FileService(session, files, buckets, folders, users)
+    return FileService(
+        session,
+        files,
+        buckets,
+        folders,
+        users,
+        bucket_service,
+        storage,
+        max_upload_bytes=get_settings().max_upload_bytes,
+    )
 
 
-AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
-BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 
 
