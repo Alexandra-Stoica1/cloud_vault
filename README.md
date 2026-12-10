@@ -51,6 +51,7 @@ Scoped and Transient lifetimes.
 
 - Python 3.12 or newer
 - PostgreSQL 15 or newer, running locally
+- Docker (Docker Desktop or Rancher Desktop), for the MinIO object storage
 
 ### 2. Virtual environment and dependencies
 
@@ -102,7 +103,29 @@ Apply all migrations:
 alembic upgrade head
 ```
 
-### 5. Run the application
+### 5. Object storage (MinIO)
+
+Files are stored in MinIO, which runs in Docker. Set the `MINIO_*` and `S3_*` values in `.env`
+(see `.env.example`), then start it:
+
+```bash
+docker compose up -d
+```
+
+`minio-init` runs once and then stops. It creates the private bucket `S3_BUCKET`, a user for the
+API (`S3_ACCESS_KEY`) that can only use that bucket, and a rule that deletes unconfirmed uploads
+(`uploads/`) after a day.
+
+| URL | Description |
+|-----|-------------|
+| http://localhost:9000 | S3 API, used by the API and by the browser through presigned URLs |
+| http://localhost:9001 | MinIO console (sign in with `MINIO_ROOT_USER`) |
+
+MinIO no longer publishes community images, so the compose file uses Chainguard's images, built
+from source and pinned by digest (the comments in `docker-compose.yml` show how to update them).
+The data is kept in the `minio-data` volume; `docker compose down -v` deletes it.
+
+### 6. Run the application
 
 ```bash
 uvicorn app.main:app --reload

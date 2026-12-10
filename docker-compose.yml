@@ -1,0 +1,50 @@
+# Object storage for the files API. PostgreSQL and the API run on the host.
+# Start it with: docker compose up -d
+name: cloud-vault
+
+services:
+  minio:
+    # minio/minio is no longer published on Docker Hub or Quay; Chainguard builds MinIO from source.
+    # Its free images only have a "latest" tag, so they are pinned by digest. To update on purpose:
+    #   docker buildx imagetools inspect cgr.dev/chainguard/minio:latest   (copy the top-level Digest)
+    image: cgr.dev/chainguard/minio:latest@sha256:a05a4497e8dce3cb7a7a1bf1872ba5d30ea988f1e8c22c9e0920503761c4b5f1
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      # The browser uploads and downloads directly from MinIO through presigned URLs.
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_CORS_ALLOW_ORIGIN:-http://localhost:3000}
+      # Defines the "local" alias used by the health check.
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@localhost:9000
+    ports:
+      # Only reachable from this machine.
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "/usr/bin/mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Runs once: creates the bucket, the lifecycle rule and the API user, then stops.
+  # Safe to run again: docker compose up minio-init
+  minio-init:
+    # The -dev variant has a shell, which init.sh needs. Update the digest the same way as above.
+    image: cgr.dev/chainguard/minio-client:latest-dev@sha256:14513c0616d5924e898e2b626e2ab98669b106de235b43334c944c7e9f053ad4
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    volumes:
+      - ./docker/minio/init.sh:/init.sh:ro
+    restart: "no"
+
+volumes:
+  minio-data:
