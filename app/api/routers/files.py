@@ -187,3 +187,15 @@ def edit_post(
     except ServiceError as error:
         return form_error(error.message)
     return RedirectResponse(f"/files/{file_id}", status_code=303)
+
+
+@router.get("/{file_id}/delete")
+def delete(request: Request, file_id: uuid.UUID, files: FileServiceDep):
+    model = FileViewModel.from_entity(files.get(file_id))
+    return templates.TemplateResponse(request, "files/delete.html", {"model": model})
+
+
+@router.post("/{file_id}/delete")
+def delete_post(file_id: uuid.UUID, files: FileServiceDep):
+    files.delete(file_id)
+    return RedirectResponse("/files", status_code=303)

@@ -40,7 +40,8 @@
             <td><input type="checkbox" disabled {% if f.is_duplicate %}checked{% endif %}></td>
             <td>
                 <a href="/files/{{ f.id }}/edit">Edit</a> |
-                <a href="/files/{{ f.id }}">Details</a>
+                <a href="/files/{{ f.id }}">Details</a> |
+                <a href="/files/{{ f.id }}/delete">Delete</a>
             </td>
         </tr>
         {% else %}
