@@ -1,0 +1,110 @@
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+from app.core.config import Settings
+from app.storage.types import ObjectInfo, PresignedDownload, PresignedUpload
+
+
+class S3ObjectStorage:
+    """MinIO through the S3 API.
+
+    The host is part of an S3 signature, so there are two clients: the internal one talks to
+    MinIO from the API, the public one only signs URLs for the host the browser reaches.
+    Signing is done locally, so the public client never makes a request.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self._bucket = settings.s3_bucket
+        self._upload_expires = settings.upload_url_expires_seconds
+        self._download_expires = settings.download_url_expires_seconds
+        self._internal = _create_client(settings, str(settings.s3_internal_endpoint))
+        self._public = _create_client(settings, str(settings.s3_public_endpoint))
+
+    def presign_upload(
+        self, key: str, *, size_bytes: int, content_type: str
+    ) -> PresignedUpload:
+        post = self._public.generate_presigned_post(
+            Bucket=self._bucket,
+            Key=key,
+            Fields={"Content-Type": content_type},
+            Conditions=[
+                {"Content-Type": content_type},
+                ["content-length-range", size_bytes, size_bytes],
+            ],
+            ExpiresIn=self._upload_expires,
+        )
+        return PresignedUpload(
+            url=post["url"],
+            fields=post["fields"],
+            expires_at=datetime.now(UTC) + timedelta(seconds=self._upload_expires),
+        )
+
+    def presign_download(self, key: str, *, filename: str) -> PresignedDownload:
+        url = self._public.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": self._bucket,
+                "Key": key,
+                # filename* keeps non-ASCII names (RFC 6266).
+                "ResponseContentDisposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+            },
+            ExpiresIn=self._download_expires,
+        )
+        return PresignedDownload(
+            url=url,
+            expires_at=datetime.now(UTC) + timedelta(seconds=self._download_expires),
+        )
+
+    def stat(self, key: str) -> ObjectInfo | None:
+        try:
+            head = self._internal.head_object(Bucket=self._bucket, Key=key)
+        except ClientError as error:
+            if error.response["Error"]["Code"] in ("404", "NoSuchKey"):
+                return None
+            raise
+        return ObjectInfo(
+            size_bytes=head["ContentLength"], content_type=head.get("ContentType")
+        )
+
+    def read_start(self, key: str, length: int) -> bytes:
+        response = self._internal.get_object(Bucket=self._bucket, Key=key)
+        with response["Body"] as body:
+            return body.read(length)
+
+    def iter_chunks(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
+        response = self._internal.get_object(Bucket=self._bucket, Key=key)
+        with response["Body"] as body:
+            yield from body.iter_chunks(chunk_size)
+
+    def copy(self, source_key: str, target_key: str) -> None:
+        self._internal.copy_object(
+            Bucket=self._bucket,
+            Key=target_key,
+            CopySource={"Bucket": self._bucket, "Key": source_key},
+        )
+
+    def delete(self, key: str) -> None:
+        self._internal.delete_object(Bucket=self._bucket, Key=key)
+
+
+def _create_client(settings: Settings, endpoint: str):
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint.rstrip("/"),
+        region_name=settings.s3_region,
+        aws_access_key_id=settings.s3_access_key,
+        aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
+        config=Config(
+            signature_version="s3v4",
+            # MinIO serves buckets as a path (host/bucket/key), not as a subdomain.
+            s3={"addressing_style": "path"},
+            # Only add checksums when S3 requires them; MinIO may not know the newer ones.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+    )

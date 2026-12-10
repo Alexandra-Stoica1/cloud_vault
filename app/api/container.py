@@ -31,6 +31,7 @@ from app.services import (
     TierService,
     UserService,
 )
+from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
 DbSession = Annotated[Session, Depends(get_db)]
@@ -46,6 +47,15 @@ def get_cache() -> CacheProtocol:
 
 
 CacheDep = Annotated[CacheProtocol, Depends(get_cache)]
+
+
+# Object storage: singleton, the boto3 clients are thread-safe and reuse their connections
+@lru_cache
+def get_object_storage() -> ObjectStorageProtocol:
+    return S3ObjectStorage(get_settings())
+
+
+ObjectStorageDep = Annotated[ObjectStorageProtocol, Depends(get_object_storage)]
 
 # Repositories (data access layer): interface -> implementation
 
