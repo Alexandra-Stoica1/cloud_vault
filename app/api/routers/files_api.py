@@ -42,3 +42,15 @@ def start_upload(
         file=FileResponse.model_validate(started.file),
         upload=PresignedUploadResponse.model_validate(started.upload),
     )
+
+
+@router.post("/files/{file_id}/confirm", response_model=FileResponse)
+def confirm_upload(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser):
+    """Last step of an upload, after the file was uploaded to MinIO: the file becomes
+    ready. Calling it again for a ready file returns the file unchanged.
+    400 if the file was not uploaded yet, the upload expired, or the content breaks a
+    rule (the upload is then removed and must be started again); 404 if the file does
+    not exist or the user did not upload it; 409 if the name was taken in the meantime;
+    503 if the file storage is not available.
+    """
+    return FileResponse.model_validate(files.confirm_upload(file_id, user.id))
