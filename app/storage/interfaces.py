@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from typing import Protocol, runtime_checkable
+from typing import BinaryIO, Protocol, runtime_checkable
 
 from app.storage.types import ObjectInfo, PresignedDownload, PresignedUpload
 
@@ -22,6 +22,10 @@ class ObjectStorageProtocol(Protocol):
     ) -> PresignedDownload:
         """A link to `key` under `filename`: downloaded, or shown in the browser when
         `inline`. `content_type` replaces the type stored with the object."""
+        ...
+
+    def upload(self, key: str, content: BinaryIO, *, content_type: str) -> None:
+        """Uploads `content` from the API itself, not from the browser (admin pages)."""
         ...
 
     def stat(self, key: str) -> ObjectInfo | None:

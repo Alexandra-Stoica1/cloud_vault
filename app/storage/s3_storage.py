@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from typing import BinaryIO
 from urllib.parse import quote
 
 import boto3
@@ -69,6 +70,13 @@ class S3ObjectStorage:
             url=url,
             expires_at=datetime.now(UTC) + timedelta(seconds=self._download_expires),
             inline=inline,
+        )
+
+    def upload(self, key: str, content: BinaryIO, *, content_type: str) -> None:
+        # upload_fileobj streams the file and switches to a multipart upload for large
+        # files, so the whole file is never held in memory.
+        self._internal.upload_fileobj(
+            content, self._bucket, key, ExtraArgs={"ContentType": content_type}
         )
 
     def stat(self, key: str) -> ObjectInfo | None:
