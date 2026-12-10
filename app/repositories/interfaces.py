@@ -138,6 +138,10 @@ class FileRepositoryProtocol(Protocol):
 
     def get_by_id(self, file_id: uuid.UUID) -> File | None: ...
 
+    def get_ready_in_folder(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None
+    ) -> Sequence[File]: ...
+
     def get_ready_by_name(
         self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None, filename: str
     ) -> File | None: ...

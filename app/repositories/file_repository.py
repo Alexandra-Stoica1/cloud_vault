@@ -35,6 +35,21 @@ class FileRepository:
         stmt = self._select_with_relations().where(File.id == file_id)
         return self.session.scalar(stmt)
 
+    def get_ready_in_folder(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None
+    ) -> Sequence[File]:
+        """Confirmed files directly in one folder (folder_id None = bucket root), by name."""
+        stmt = (
+            select(File)
+            .where(
+                File.bucket_id == bucket_id,
+                File.folder_id.is_not_distinct_from(folder_id),
+                File.status == FileStatus.READY,
+            )
+            .order_by(File.filename)
+        )
+        return self.session.scalars(stmt).all()
+
     def get_ready_by_name(
         self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None, filename: str
     ) -> File | None:

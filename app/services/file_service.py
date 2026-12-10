@@ -127,6 +127,16 @@ class FileService:
             return self.folders.get_all()
         return self.folders.get_by_bucket(bucket_id)
 
+    def list_in_folder(
+        self, bucket_id: uuid.UUID, user_id: uuid.UUID, folder_id: uuid.UUID | None
+    ) -> Sequence[File]:
+        """The confirmed files directly in one folder of the bucket. 
+        404 if the user has no access to the bucket or the folder does not
+        exist; unconfirmed uploads are not listed."""
+        self.bucket_service.get_accessible(bucket_id, user_id)
+        self._check_folder(folder_id, bucket_id)
+        return self.files.get_ready_in_folder(bucket_id, folder_id)
+
     def start_upload(
         self,
         bucket_id: uuid.UUID,

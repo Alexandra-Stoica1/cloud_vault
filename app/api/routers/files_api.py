@@ -14,6 +14,23 @@ from app.schemas import (
 router = APIRouter(prefix="/api", tags=["files API"])
 
 
+@router.get("/buckets/{bucket_id}/files", response_model=list[FileResponse])
+def get_files(
+    bucket_id: uuid.UUID,
+    files: FileServiceDep,
+    user: CurrentUser,
+    folder_id: uuid.UUID | None = None,
+):
+    """The files directly in one folder, sorted by name; without folder_id, the files at
+    the bucket root. Uploads that are not confirmed yet are not listed.
+    400 for a folder of another bucket; 404 for an inaccessible bucket or an unknown folder.
+    """
+    return [
+        FileResponse.model_validate(file)
+        for file in files.list_in_folder(bucket_id, user.id, folder_id)
+    ]
+
+
 @router.post(
     "/buckets/{bucket_id}/files/uploads",
     response_model=FileUploadResponse,
