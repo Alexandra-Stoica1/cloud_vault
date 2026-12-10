@@ -45,20 +45,30 @@ class S3ObjectStorage:
             expires_at=datetime.now(UTC) + timedelta(seconds=self._upload_expires),
         )
 
-    def presign_download(self, key: str, *, filename: str) -> PresignedDownload:
+    def presign_download(
+        self,
+        key: str,
+        *,
+        filename: str,
+        inline: bool = False,
+        content_type: str | None = None,
+    ) -> PresignedDownload:
+        disposition = "inline" if inline else "attachment"
+        params = {
+            "Bucket": self._bucket,
+            "Key": key,
+            # filename* keeps non-ASCII names (RFC 6266).
+            "ResponseContentDisposition": f"{disposition}; filename*=UTF-8''{quote(filename)}",
+        }
+        if content_type is not None:
+            params["ResponseContentType"] = content_type
         url = self._public.generate_presigned_url(
-            "get_object",
-            Params={
-                "Bucket": self._bucket,
-                "Key": key,
-                # filename* keeps non-ASCII names (RFC 6266).
-                "ResponseContentDisposition": f"attachment; filename*=UTF-8''{quote(filename)}",
-            },
-            ExpiresIn=self._download_expires,
+            "get_object", Params=params, ExpiresIn=self._download_expires
         )
         return PresignedDownload(
             url=url,
             expires_at=datetime.now(UTC) + timedelta(seconds=self._download_expires),
+            inline=inline,
         )
 
     def stat(self, key: str) -> ObjectInfo | None:

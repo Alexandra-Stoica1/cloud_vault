@@ -12,8 +12,16 @@ class ObjectStorageProtocol(Protocol):
         """Lets the browser upload exactly `size_bytes` bytes to `key`; any other size is refused."""
         ...
 
-    def presign_download(self, key: str, *, filename: str) -> PresignedDownload:
-        """A link that downloads `key` under `filename`."""
+    def presign_download(
+        self,
+        key: str,
+        *,
+        filename: str,
+        inline: bool = False,
+        content_type: str | None = None,
+    ) -> PresignedDownload:
+        """A link to `key` under `filename`: downloaded, or shown in the browser when
+        `inline`. `content_type` replaces the type stored with the object."""
         ...
 
     def stat(self, key: str) -> ObjectInfo | None:

@@ -15,6 +15,7 @@ class PresignedUpload:
 class PresignedDownload:
     url: str
     expires_at: datetime
+    inline: bool  # True: the browser shows the file; False: it downloads it
 
 
 @dataclass(frozen=True)
