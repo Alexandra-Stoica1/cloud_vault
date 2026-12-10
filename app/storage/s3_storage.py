@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
@@ -109,6 +109,19 @@ class S3ObjectStorage:
 
     def delete(self, key: str) -> None:
         self._internal.delete_object(Bucket=self._bucket, Key=key)
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        # One request per 1000 keys, the most S3 accepts at once. Quiet: only the keys
+        # that could not be deleted come back.
+        for start in range(0, len(keys), 1000):
+            batch = keys[start : start + 1000]
+            response = self._internal.delete_objects(
+                Bucket=self._bucket,
+                Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+            )
+            if response.get("Errors"):
+                failed = ", ".join(error["Key"] for error in response["Errors"])
+                raise RuntimeError(f"MinIO could not delete: {failed}")
 
 
 def _create_client(settings: Settings, endpoint: str):

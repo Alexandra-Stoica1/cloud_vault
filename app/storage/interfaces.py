@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import BinaryIO, Protocol, runtime_checkable
 
 from app.storage.types import ObjectInfo, PresignedDownload, PresignedUpload
@@ -44,4 +44,8 @@ class ObjectStorageProtocol(Protocol):
 
     def delete(self, key: str) -> None:
         """Removes the object; nothing happens when it does not exist."""
+        ...
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """Removes every object in `keys`; missing ones are ignored."""
         ...
