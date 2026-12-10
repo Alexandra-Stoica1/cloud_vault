@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
-from app.models import Bucket, File, Folder, RefreshToken, Tier, User
+from app.models import Bucket, File, FileStatus, Folder, RefreshToken, Tier, User
 
 
 @runtime_checkable
@@ -138,6 +138,12 @@ class FileRepositoryProtocol(Protocol):
 
     def get_by_id(self, file_id: uuid.UUID) -> File | None: ...
 
+    def get_ready_by_name(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None, filename: str
+    ) -> File | None: ...
+
+    def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int: ...
+
     def add(
         self,
         file_id: uuid.UUID,
@@ -149,6 +155,7 @@ class FileRepositoryProtocol(Protocol):
         mime_type: str | None = None,
         folder_id: uuid.UUID | None = None,
         is_public: bool = False,
+        status: str = FileStatus.READY,
     ) -> File: ...
 
     def update(

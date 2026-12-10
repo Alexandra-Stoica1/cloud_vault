@@ -1,10 +1,11 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.models import Bucket, File, User
+from app.models import Bucket, File, FileStatus, User
 
 
 class FileRepository:
@@ -34,6 +35,33 @@ class FileRepository:
         stmt = self._select_with_relations().where(File.id == file_id)
         return self.session.scalar(stmt)
 
+    def get_ready_by_name(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None, filename: str
+    ) -> File | None:
+        """The confirmed file with this name in one folder (folder_id None = bucket root)."""
+        stmt = select(File).where(
+            File.bucket_id == bucket_id,
+            File.folder_id.is_not_distinct_from(folder_id),
+            File.filename == filename,
+            File.status == FileStatus.READY,
+        )
+        return self.session.scalars(stmt).first()
+
+    def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int:
+        """Size of the uploads started after `since` and not confirmed yet, in the owner's
+        personal buckets: space they may still take from the owner's quota."""
+        stmt = (
+            select(func.coalesce(func.sum(File.size_bytes), 0))
+            .join(File.bucket)
+            .where(
+                Bucket.owner_id == owner_id,
+                Bucket.is_shared.is_(False),
+                File.status == FileStatus.PENDING,
+                File.created_at >= since,
+            )
+        )
+        return self.session.scalar(stmt) or 0
+
     def add(
         self,
         file_id: uuid.UUID,
@@ -45,6 +73,7 @@ class FileRepository:
         mime_type: str | None = None,
         folder_id: uuid.UUID | None = None,
         is_public: bool = False,
+        status: str = FileStatus.READY,
     ) -> File:
         file = File(
             id=file_id,
@@ -56,6 +85,7 @@ class FileRepository:
             mime_type=mime_type,
             folder_id=folder_id,
             is_public=is_public,
+            status=status,
         )
         self.session.add(file)
         self.session.flush()
