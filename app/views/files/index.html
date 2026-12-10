@@ -14,6 +14,7 @@
             <th>Folder</th>
             <th>Size (bytes)</th>
             <th>MIME type</th>
+            <th>Status</th>
             <th>Public</th>
             <th>Duplicate</th>
             <th></th>
@@ -28,15 +29,23 @@
             <td>{{ f.folder_name or "-" }}</td>
             <td>{{ f.size_bytes }}</td>
             <td>{{ f.mime_type or "-" }}</td>
+            <td>
+                {% if f.status == "ready" %}
+                <span class="badge bg-success">ready</span>
+                {% else %}
+                <span class="badge bg-secondary">{{ f.status }}</span>
+                {% endif %}
+            </td>
             <td><input type="checkbox" disabled {% if f.is_public %}checked{% endif %}></td>
             <td><input type="checkbox" disabled {% if f.is_duplicate %}checked{% endif %}></td>
             <td>
                 <a href="/files/{{ f.id }}/edit">Edit</a> |
-                <a href="/files/{{ f.id }}">Details</a>
+                <a href="/files/{{ f.id }}">Details</a> |
+                <a href="/files/{{ f.id }}/delete">Delete</a>
             </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="text-muted">No files found.</td></tr>
+        <tr><td colspan="10" class="text-muted">No files found.</td></tr>
         {% endfor %}
     </tbody>
 </table>

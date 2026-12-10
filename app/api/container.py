@@ -31,6 +31,7 @@ from app.services import (
     TierService,
     UserService,
 )
+from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
 DbSession = Annotated[Session, Depends(get_db)]
@@ -46,6 +47,15 @@ def get_cache() -> CacheProtocol:
 
 
 CacheDep = Annotated[CacheProtocol, Depends(get_cache)]
+
+
+# Object storage: singleton, the boto3 clients are thread-safe and reuse their connections
+@lru_cache
+def get_object_storage() -> ObjectStorageProtocol:
+    return S3ObjectStorage(get_settings())
+
+
+ObjectStorageDep = Annotated[ObjectStorageProtocol, Depends(get_object_storage)]
 
 # Repositories (data access layer): interface -> implementation
 
@@ -113,9 +123,17 @@ def get_auth_service(
 
 
 def get_bucket_service(
-    session: DbSession, buckets: BucketRepositoryDep, users: UserRepositoryDep
+    session: DbSession,
+    buckets: BucketRepositoryDep,
+    users: UserRepositoryDep,
+    files: FileRepositoryDep,
+    storage: ObjectStorageDep,
 ) -> BucketService:
-    return BucketService(session, buckets, users)
+    return BucketService(session, buckets, users, files, storage)
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
 
 
 def get_file_service(
@@ -124,12 +142,21 @@ def get_file_service(
     buckets: BucketRepositoryDep,
     folders: FolderRepositoryDep,
     users: UserRepositoryDep,
+    bucket_service: BucketServiceDep,
+    storage: ObjectStorageDep,
 ) -> FileService:
-    return FileService(session, files, buckets, folders, users)
+    return FileService(
+        session,
+        files,
+        buckets,
+        folders,
+        users,
+        bucket_service,
+        storage,
+        max_upload_bytes=get_settings().max_upload_bytes,
+    )
 
 
-AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
-BucketServiceDep = Annotated[BucketService, Depends(get_bucket_service)]
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 
 
@@ -145,9 +172,12 @@ TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
 def get_folder_service(
     session: DbSession,
     folders: FolderRepositoryDep,
+    files: FileRepositoryDep,
+    buckets: BucketRepositoryDep,
     bucket_service: BucketServiceDep,
+    storage: ObjectStorageDep,
 ) -> FolderService:
-    return FolderService(session, folders, bucket_service)
+    return FolderService(session, folders, files, buckets, bucket_service, storage)
 
 
 FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]

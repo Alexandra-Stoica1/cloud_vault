@@ -10,6 +10,16 @@
     <dt class="col-sm-2 text-sm-end">Filename</dt>
     <dd class="col-sm-10">{{ model.filename }}</dd>
 
+    <dt class="col-sm-2 text-sm-end">Status</dt>
+    <dd class="col-sm-10">
+        {% if model.status == "ready" %}
+        <span class="badge bg-success">ready</span>
+        {% else %}
+        <span class="badge bg-secondary">{{ model.status }}</span>
+        <span class="text-muted">(upload not confirmed yet)</span>
+        {% endif %}
+    </dd>
+
     <dt class="col-sm-2 text-sm-end">Bucket</dt>
     <dd class="col-sm-10"><a href="/buckets/{{ model.bucket_id }}">{{ model.bucket_name }}</a> ({{ model.bucket_owner_username }})</dd>
 
@@ -31,6 +41,9 @@
     <dt class="col-sm-2 text-sm-end">MIME type</dt>
     <dd class="col-sm-10">{{ model.mime_type or "-" }}</dd>
 
+    <dt class="col-sm-2 text-sm-end">SHA-256</dt>
+    <dd class="col-sm-10"><code>{{ model.content_hash or "-" }}</code></dd>
+
     <dt class="col-sm-2 text-sm-end">File key</dt>
     <dd class="col-sm-10"><code>{{ model.file_key }}</code></dd>
 
@@ -46,6 +59,7 @@
 
 <p>
     <a href="/files/{{ model.id }}/edit">Edit</a> |
+    <a href="/files/{{ model.id }}/delete">Delete</a> |
     <a href="/files">Back to list</a>
 </p>
 {% endblock %}

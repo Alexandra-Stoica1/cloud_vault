@@ -1,12 +1,18 @@
 import logging
 import uuid
+from collections import defaultdict
 from collections.abc import Sequence
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
 
-from app.models import Folder
-from app.repositories.interfaces import FolderRepositoryProtocol, UnitOfWork
+from app.models import FileStatus, Folder
+from app.repositories.interfaces import (
+    BucketRepositoryProtocol,
+    FileRepositoryProtocol,
+    FolderRepositoryProtocol,
+    UnitOfWork,
+)
 from app.services.bucket_service import BucketService
 from app.services.exceptions import (
     BusinessRuleError,
@@ -15,6 +21,8 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
+from app.services.file_objects import remove_objects, stored_key
+from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +31,9 @@ NAME_TAKEN = "A folder with this name already exists here."
 FOLDER_NOT_FOUND = "Folder not found."
 MOVE_INTO_ITSELF = "A folder cannot be moved into itself or into one of its subfolders."
 NOT_ALLOWED = "Only the bucket owner or the folder creator can change this folder."
+OTHERS_FILES = (
+    "The folder contains files of other users: only the bucket owner can delete it."
+)
 
 # Database constraint name -> error raised when a concurrent request wins the race.
 CONSTRAINT_ERRORS: dict[str, tuple[type[ServiceError], str]] = {
@@ -37,11 +48,17 @@ class FolderService:
         self,
         session: UnitOfWork,
         folders: FolderRepositoryProtocol,
+        files: FileRepositoryProtocol,
+        buckets: BucketRepositoryProtocol,
         bucket_service: BucketService,
+        storage: ObjectStorageProtocol,
     ) -> None:
         self.session = session
         self.folders = folders
+        self.files = files
+        self.buckets = buckets
         self.bucket_service = bucket_service
+        self.storage = storage
 
     def list_by_bucket(
         self, bucket_id: uuid.UUID, user_id: uuid.UUID
@@ -98,14 +115,47 @@ class FolderService:
         return folder
 
     def delete(self, folder_id: uuid.UUID, user_id: uuid.UUID) -> None:
-        """Delete the folder with all its subfolders."""
+        """Delete the folder with its subfolders and every file in them, content
+        included. If the folder holds files of other users, only the bucket owner may
+        delete it."""
         folder = self._get_editable(folder_id, user_id)
-        # TODO: delete the files of the folder and of its subfolders: their rows, the
-        # bucket's used_bytes, and their objects from MinIO once uploads are stored 
-        # there. Until then the database keeps the files and moves them to the bucket root.
-        self.folders.delete(folder)
+        bucket_id = folder.bucket_id
+        files = self.files.get_in_folders(self._subtree_ids(folder))
+        if user_id != folder.bucket.owner_id and any(
+            file.uploader_id != user_id for file in files
+        ):
+            raise PermissionDeniedError(OTHERS_FILES)
+
+        # Read before the delete: the deleted files cannot be used after the commit.
+        keys = [stored_key(file) for file in files]
+        # Only confirmed files were added to used_bytes.
+        freed = sum(f.size_bytes for f in files if f.status == FileStatus.READY)
+        self.files.delete_many([file.id for file in files])
+        if freed:
+            self.buckets.add_used_bytes(bucket_id, -freed)
+        self.folders.delete(folder)  # the subfolders go with it (ON DELETE CASCADE)
         self.session.commit()
-        logger.info("Folder %s deleted by user %s", folder_id, user_id)
+        remove_objects(self.storage, keys)
+        logger.info(
+            "Folder %s deleted with %d file(s) by user %s",
+            folder_id,
+            len(files),
+            user_id,
+        )
+
+    def _subtree_ids(self, folder: Folder) -> list[uuid.UUID]:
+        """The folder and all its subfolders, found among the folders of its bucket."""
+        children: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+        for other in self.folders.get_by_bucket(folder.bucket_id):
+            if other.parent_id is not None:
+                children[other.parent_id].append(other.id)
+        ids: list[uuid.UUID] = []
+        pending = [folder.id]
+        while pending:
+            current = pending.pop()
+            ids.append(current)
+            pending.extend(children[current])
+        return ids
 
     def _check_parent(
         self, bucket_id: uuid.UUID, parent_id: uuid.UUID | None

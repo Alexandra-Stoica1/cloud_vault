@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import Bucket
 from app.repositories.interfaces import (
     BucketRepositoryProtocol,
+    FileRepositoryProtocol,
     UnitOfWork,
     UserRepositoryProtocol,
 )
@@ -17,6 +18,8 @@ from app.services.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
+from app.services.file_objects import remove_objects, stored_key
+from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 BUCKET_NOT_FOUND = "Bucket not found."
@@ -29,11 +32,15 @@ class BucketService:
         session: UnitOfWork,
         buckets: BucketRepositoryProtocol,
         users: UserRepositoryProtocol,
+        files: FileRepositoryProtocol,
+        storage: ObjectStorageProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
         self.buckets = buckets
         self.users = users
+        self.files = files
+        self.storage = storage
 
     def list_all(self) -> Sequence[Bucket]:
         return self.buckets.get_all()
@@ -123,7 +130,8 @@ class BucketService:
         self, bucket_id: uuid.UUID, acting_user_id: uuid.UUID | None = None
     ) -> None:
         """Delete the bucket with its members, invitations, folders and files
-        (ON DELETE CASCADE). Without acting_user_id (admin pages) any bucket can be deleted.
+        (ON DELETE CASCADE), then the content of its files from MinIO. Without
+        acting_user_id (admin pages) any bucket can be deleted.
         """
         bucket = self.get(bucket_id)
         if acting_user_id is not None:
@@ -131,12 +139,15 @@ class BucketService:
                 raise NotFoundError(BUCKET_NOT_FOUND)
             if bucket.owner_id != acting_user_id:
                 raise PermissionDeniedError("Only the owner can delete this bucket.")
-        # TODO: also delete the objects from MinIO once file uploads are stored there.
+        # Read before the delete: the database removes the file rows with the bucket.
+        keys = [stored_key(file) for file in self.files.get_by_bucket(bucket_id)]
         self.buckets.delete(bucket)
         self.session.commit()
+        remove_objects(self.storage, keys)
         logger.info(
-            "Bucket %s deleted with its folders and files by %s",
+            "Bucket %s deleted with its folders and %d file(s) by %s",
             bucket_id,
+            len(keys),
             acting_user_id or "an admin",
         )
 

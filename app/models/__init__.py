@@ -5,7 +5,7 @@ from app.models.bonus_rule import BonusFrequency, BonusRule
 from app.models.bucket import Bucket
 from app.models.bucket_invitation import BucketInvitation
 from app.models.bucket_member import BucketMember, BucketRole
-from app.models.file import File
+from app.models.file import File, FileStatus
 from app.models.file_share import FileShare
 from app.models.folder import Folder
 from app.models.login_streak import LoginStreak
@@ -33,6 +33,7 @@ __all__ = [
     "BucketRole",
     "File",
     "FileShare",
+    "FileStatus",
     "Folder",
     "LoginStreak",
     "Notification",

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
-from app.models import Bucket, File, Folder, RefreshToken, Tier, User
+from app.models import Bucket, File, FileStatus, Folder, RefreshToken, Tier, User
 
 
 @runtime_checkable
@@ -138,6 +138,16 @@ class FileRepositoryProtocol(Protocol):
 
     def get_by_id(self, file_id: uuid.UUID) -> File | None: ...
 
+    def get_ready_in_folder(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None
+    ) -> Sequence[File]: ...
+
+    def get_ready_by_name(
+        self, bucket_id: uuid.UUID, folder_id: uuid.UUID | None, filename: str
+    ) -> File | None: ...
+
+    def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int: ...
+
     def add(
         self,
         file_id: uuid.UUID,
@@ -149,7 +159,12 @@ class FileRepositoryProtocol(Protocol):
         mime_type: str | None = None,
         folder_id: uuid.UUID | None = None,
         is_public: bool = False,
+        status: str = FileStatus.READY,
     ) -> File: ...
+
+    def mark_ready(
+        self, file_id: uuid.UUID, mime_type: str | None, content_hash: str
+    ) -> bool: ...
 
     def update(
         self,
@@ -158,6 +173,14 @@ class FileRepositoryProtocol(Protocol):
         folder_id: uuid.UUID | None,
         is_public: bool,
     ) -> File: ...
+
+    def delete(self, file: File) -> None: ...
+
+    def get_by_bucket(self, bucket_id: uuid.UUID) -> Sequence[File]: ...
+
+    def get_in_folders(self, folder_ids: Sequence[uuid.UUID]) -> Sequence[File]: ...
+
+    def delete_many(self, file_ids: Sequence[uuid.UUID]) -> None: ...
 
 
 @runtime_checkable

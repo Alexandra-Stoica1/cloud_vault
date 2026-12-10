@@ -1,4 +1,5 @@
 import uuid
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -13,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, sql_in
 
 if TYPE_CHECKING:
     from app.models.bucket import Bucket
@@ -22,11 +23,17 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 
+class FileStatus(StrEnum):
+    PENDING = "pending"
+    READY = "ready"
+
+
 class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     """File metadata. The content lives in object storage (MinIO) under ``file_key``.
 
-    Build ``file_key`` from ids, not from the filename (e.g. ``buckets/{bucket_id}/{file_id}``),
-    so two files with the same name never collide.
+    ``file_key`` is built from the id only (``files/{file_id}``): renaming or moving a file
+    never moves its object. A file is ``pending`` from the moment its upload URL is given
+    until the upload is confirmed; only ``ready`` files are listed and downloaded.
     """
 
     __tablename__ = "files"
@@ -36,6 +43,7 @@ class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             "original_file_id IS NULL OR original_file_id <> id",
             name="original_not_self",
         ),
+        CheckConstraint(sql_in("status", FileStatus), name="status_valid"),
         # The folder must belong to the same bucket as the file. When the folder is deleted
         # only folder_id is cleared, so the file moves to the bucket root (PostgreSQL 15+).
         ForeignKeyConstraint(
@@ -46,6 +54,17 @@ class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ),
         # Duplicate detection is done per uploader.
         Index(None, "uploader_id", "content_hash"),
+        # No two confirmed files with the same name in one folder (NULLS NOT DISTINCT -> also
+        # at the bucket root). Unconfirmed uploads do not take the name.
+        Index(
+            "uq_files_bucket_id_folder_id_filename",
+            "bucket_id",
+            "folder_id",
+            "filename",
+            unique=True,
+            postgresql_where=text("status = 'ready'"),
+            postgresql_nulls_not_distinct=True,
+        ),
     )
 
     bucket_id: Mapped[uuid.UUID] = mapped_column(
@@ -72,6 +91,9 @@ class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     is_public: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=FileStatus.PENDING.value
     )
 
     bucket: Mapped["Bucket"] = relationship(back_populates="files")
