@@ -123,9 +123,13 @@ def get_auth_service(
 
 
 def get_bucket_service(
-    session: DbSession, buckets: BucketRepositoryDep, users: UserRepositoryDep
+    session: DbSession,
+    buckets: BucketRepositoryDep,
+    users: UserRepositoryDep,
+    files: FileRepositoryDep,
+    storage: ObjectStorageDep,
 ) -> BucketService:
-    return BucketService(session, buckets, users)
+    return BucketService(session, buckets, users, files, storage)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -168,9 +172,12 @@ TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
 def get_folder_service(
     session: DbSession,
     folders: FolderRepositoryDep,
+    files: FileRepositoryDep,
+    buckets: BucketRepositoryDep,
     bucket_service: BucketServiceDep,
+    storage: ObjectStorageDep,
 ) -> FolderService:
-    return FolderService(session, folders, bucket_service)
+    return FolderService(session, folders, files, buckets, bucket_service, storage)
 
 
 FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]
