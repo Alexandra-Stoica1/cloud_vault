@@ -44,6 +44,7 @@ UPLOAD_EXPIRED = "The upload expired. Start it again."
 SIZE_MISMATCH = (
     "The uploaded file does not have the announced size. Start the upload again."
 )
+NOT_ALLOWED = "Only the bucket owner or the uploader can change this file."
 
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 # Files that run when they are opened. Checked again on confirm, from the content itself.
@@ -262,6 +263,20 @@ class FileService:
             raise
         return self._confirm(file)
 
+    def update_own(
+        self,
+        file_id: uuid.UUID,
+        user_id: uuid.UUID,
+        filename: str,
+        folder_id: uuid.UUID | None,
+    ) -> File:
+        """API: rename and/or move a confirmed file (folder_id None = bucket root).
+        Allowed for the bucket owner and the uploader, like folders."""
+        file = self._get_ready(file_id, user_id)
+        if user_id not in (file.bucket.owner_id, file.uploader_id):
+            raise PermissionDeniedError(NOT_ALLOWED)
+        return self._save_changes(file, filename, folder_id, file.is_public)
+
     def update(
         self,
         file_id: uuid.UUID,
@@ -269,21 +284,10 @@ class FileService:
         folder_id: uuid.UUID | None,
         is_public: bool,
     ) -> File:
-        """Rename, move to another folder of the same bucket, or change visibility.
-        Bucket, uploader and size are fixed after upload.
-        """
+        """Admin pages: rename, move to another folder of the same bucket, or change
+        visibility. Bucket, uploader and size are fixed after upload."""
         file = self.get(file_id)
-        self._check_folder(folder_id, file.bucket_id)
-        try:
-            self.files.update(
-                file, filename=filename, folder_id=folder_id, is_public=is_public
-            )
-            self.session.commit()
-        except IntegrityError as error:
-            self._raise_integrity_error(error)
-        self.session.refresh(file)
-        logger.info("File %s updated", file.id)
-        return file
+        return self._save_changes(file, filename, folder_id, is_public)
 
     def _check_new_file(
         self,
@@ -305,6 +309,34 @@ class FileService:
         if self.files.get_ready_by_name(bucket.id, folder_id, filename) is not None:
             raise ConflictError(NAME_TAKEN)
         self._check_quota(bucket, size_bytes)
+
+    def _save_changes(
+        self,
+        file: File,
+        filename: str,
+        folder_id: uuid.UUID | None,
+        is_public: bool,
+    ) -> File:
+        """Checks and saves a new name, folder and visibility. The object in MinIO stays
+        where it is: its key is built from the id only."""
+        if PurePath(filename).suffix.lower() in BLOCKED_EXTENSIONS:
+            raise BusinessRuleError(BLOCKED_TYPE)
+        self._check_folder(folder_id, file.bucket_id)
+        # Only confirmed files take their name (see the unique index on files).
+        if file.status == FileStatus.READY:
+            existing = self.files.get_ready_by_name(file.bucket_id, folder_id, filename)
+            if existing is not None and existing.id != file.id:
+                raise ConflictError(NAME_TAKEN)
+        try:
+            self.files.update(
+                file, filename=filename, folder_id=folder_id, is_public=is_public
+            )
+            self.session.commit()
+        except IntegrityError as error:
+            self._raise_integrity_error(error)
+        self.session.refresh(file)
+        logger.info("File %s updated", file.id)
+        return file
 
     def _add_pending(
         self,

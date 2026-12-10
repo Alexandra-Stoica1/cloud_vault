@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.api.container import BucketServiceDep, FileServiceDep, UserServiceDep
 from app.api.deps import get_current_admin, templates
-from app.schemas import FileUploadRequest, FileViewModel
+from app.schemas import FileUpdateRequest, FileUploadRequest, FileViewModel
 from app.services import BucketService, FileService, ServiceError, UserService
 
 # Server-rendered pages. Business rules live in FileService.
@@ -165,15 +165,25 @@ def edit_post(
     model.filename = filename.strip()
     model.folder_id = parse_folder_id(folder_id)
     model.is_public = is_public
+
+    def form_error(message: str):
+        return render_form(
+            request, "files/edit.html", model, files, buckets, users, message
+        )
+
+    # Same validation as PUT /api/files/{file_id}.
+    try:
+        checked = FileUpdateRequest(filename=model.filename, folder_id=model.folder_id)
+    except ValidationError as error:
+        return form_error(error.errors()[0]["msg"].removeprefix("Value error, "))
+
     try:
         files.update(
             file_id,
-            filename=model.filename,
-            folder_id=model.folder_id,
+            filename=checked.filename,
+            folder_id=checked.folder_id,
             is_public=model.is_public,
         )
     except ServiceError as error:
-        return render_form(
-            request, "files/edit.html", model, files, buckets, users, error.message
-        )
+        return form_error(error.message)
     return RedirectResponse(f"/files/{file_id}", status_code=303)

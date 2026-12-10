@@ -7,18 +7,12 @@ from app.models import File
 from app.schemas.folder import RESERVED_NAMES
 
 
-class FileUploadRequest(BaseModel):
-    """Step 1 of an upload: the file the browser is about to send."""
+class FileNameRequest(BaseModel):
+    """Base of the requests that set a file name: the same rules everywhere."""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     filename: str = Field(min_length=1, max_length=255)
-    size_bytes: int = Field(ge=0)
-    # File.type from the browser; empty when the browser does not know the type.
-    content_type: str | None = Field(
-        default=None, max_length=255, pattern=r"^[\w.+-]+/[\w.+-]+$"
-    )
-    folder_id: uuid.UUID | None = None  # null = bucket root
 
     @field_validator("filename")
     @classmethod
@@ -34,12 +28,29 @@ class FileUploadRequest(BaseModel):
             )
         return filename
 
+
+class FileUploadRequest(FileNameRequest):
+    """Step 1 of an upload: the file the browser is about to send."""
+
+    size_bytes: int = Field(ge=0)
+    # File.type from the browser; empty when the browser does not know the type.
+    content_type: str | None = Field(
+        default=None, max_length=255, pattern=r"^[\w.+-]+/[\w.+-]+$"
+    )
+    folder_id: uuid.UUID | None = None  # null = bucket root
+
     @field_validator("content_type", mode="before")
     @classmethod
     def empty_content_type(cls, content_type: str | None) -> str | None:
         if isinstance(content_type, str):
             content_type = content_type.strip().lower()
         return content_type or None
+
+
+class FileUpdateRequest(FileNameRequest):
+    """PUT body. Both fields are always sent: folder_id null = bucket root."""
+
+    folder_id: uuid.UUID | None
 
 
 class FileResponse(BaseModel):

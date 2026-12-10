@@ -15,6 +15,7 @@ from app.schemas.bucket import (
 )
 from app.schemas.file import (
     FileResponse,
+    FileUpdateRequest,
     FileUploadRequest,
     FileUploadResponse,
     FileViewModel,
@@ -32,6 +33,7 @@ __all__ = [
     "BucketUpdate",
     "BucketViewModel",
     "FileResponse",
+    "FileUpdateRequest",
     "FileUploadRequest",
     "FileUploadResponse",
     "FileViewModel",

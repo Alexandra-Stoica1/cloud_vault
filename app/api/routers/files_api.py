@@ -6,6 +6,7 @@ from app.api.container import FileServiceDep
 from app.api.deps import CurrentUser
 from app.schemas import (
     FileResponse,
+    FileUpdateRequest,
     FileUploadRequest,
     FileUploadResponse,
     PresignedDownloadResponse,
@@ -90,3 +91,22 @@ def download_file(
     return PresignedDownloadResponse.model_validate(
         files.get_download(file_id, user.id, inline=inline)
     )
+
+
+@router.put("/files/{file_id}", response_model=FileResponse)
+def update_file(
+    file_id: uuid.UUID,
+    body: FileUpdateRequest,
+    files: FileServiceDep,
+    user: CurrentUser,
+):
+    """Replace name and folder: rename, move, or both (folder_id null = bucket root).
+    The stored content does not change. 400 for a blocked extension or a folder of
+    another bucket; 403 if the user is not the bucket owner or the uploader; 404 for an
+    unknown or unconfirmed file, an inaccessible bucket or an unknown folder; 409 if the
+    name is taken in the target folder.
+    """
+    file = files.update_own(
+        file_id, user.id, filename=body.filename, folder_id=body.folder_id
+    )
+    return FileResponse.model_validate(file)
