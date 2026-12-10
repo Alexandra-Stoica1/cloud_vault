@@ -289,6 +289,28 @@ class FileService:
         file = self.get(file_id)
         return self._save_changes(file, filename, folder_id, is_public)
 
+    def delete_own(self, file_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        """API: delete a file, or cancel an upload that is not confirmed yet. A confirmed
+        file can be deleted by the bucket owner or the uploader; an upload in progress
+        only by its uploader (for anyone else it does not exist)."""
+        file = self.files.get_by_id(file_id)
+        if file is None:
+            raise NotFoundError(FILE_NOT_FOUND)
+        try:
+            self.bucket_service.get_accessible(file.bucket_id, user_id)
+        except NotFoundError:
+            raise NotFoundError(FILE_NOT_FOUND) from None
+        if file.status == FileStatus.PENDING:
+            if file.uploader_id != user_id:
+                raise NotFoundError(FILE_NOT_FOUND)
+        elif user_id not in (file.bucket.owner_id, file.uploader_id):
+            raise PermissionDeniedError(NOT_ALLOWED)
+        self._delete(file)
+
+    def delete(self, file_id: uuid.UUID) -> None:
+        """Admin pages: delete any file."""
+        self._delete(self.get(file_id))
+
     def _check_new_file(
         self,
         bucket: Bucket,
@@ -337,6 +359,32 @@ class FileService:
         self.session.refresh(file)
         logger.info("File %s updated", file.id)
         return file
+
+    def _delete(self, file: File) -> None:
+        """Remove the row, give back its space and delete the stored object. The row goes
+        first: if MinIO fails afterwards only an unused object is left behind, never a
+        listed file without content."""
+        # Read before the delete: the deleted object cannot be used after the commit.
+        file_id, bucket_id, size_bytes = file.id, file.bucket_id, file.size_bytes
+        ready = file.status == FileStatus.READY
+        # A confirmed file lives in files/, an upload in progress in uploads/.
+        key = file.file_key if ready else build_upload_key(file_id)
+
+        self.files.delete(file)
+        # Only confirmed files were added to used_bytes.
+        if ready:
+            self.buckets.add_used_bytes(bucket_id, -size_bytes)
+        self.session.commit()
+
+        try:
+            self.storage.delete(key)
+        except Exception:
+            logger.exception(
+                "Object %s of the deleted file %s could not be removed from MinIO",
+                key,
+                file_id,
+            )
+        logger.info("File %s deleted from bucket %s", file_id, bucket_id)
 
     def _add_pending(
         self,

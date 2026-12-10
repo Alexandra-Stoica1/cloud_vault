@@ -110,3 +110,13 @@ def update_file(
         file_id, user.id, filename=body.filename, folder_id=body.folder_id
     )
     return FileResponse.model_validate(file)
+
+
+@router.delete("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_file(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser) -> None:
+    """Delete the file and its content, or cancel an upload that is not confirmed yet.
+    403 if the user is not the bucket owner or the uploader; 404 if the file does not
+    exist, the user has no access to its bucket, or it is someone else's upload in
+    progress.
+    """
+    files.delete_own(file_id, user.id)
