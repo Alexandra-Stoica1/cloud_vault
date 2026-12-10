@@ -1,12 +1,15 @@
+import os
 import uuid
+from pathlib import PureWindowsPath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse
+from pydantic import ValidationError
 
 from app.api.container import BucketServiceDep, FileServiceDep, UserServiceDep
 from app.api.deps import get_current_admin, templates
-from app.schemas import FileViewModel
+from app.schemas import FileUploadRequest, FileViewModel
 from app.services import BucketService, FileService, ServiceError, UserService
 
 # Server-rendered pages. Business rules live in FileService.
@@ -19,6 +22,14 @@ router = APIRouter(
 def parse_folder_id(value: str) -> uuid.UUID | None:
     """The folder select sends an empty string for "no folder"."""
     return uuid.UUID(value) if value else None
+
+
+def file_size(upload: UploadFile) -> int:
+    """Size of the received file: FastAPI keeps it in a temporary file, read from 0."""
+    upload.file.seek(0, os.SEEK_END)
+    size = upload.file.tell()
+    upload.file.seek(0)
+    return size
 
 
 def render_form(
@@ -71,41 +82,52 @@ def create_post(
     # Parameters without a default must come first.
     bucket_id: Annotated[uuid.UUID, Form()],
     uploader_id: Annotated[uuid.UUID, Form()],
-    filename: str = Form(...),
-    size_bytes: int = Form(...),
-    mime_type: str = Form(""),
+    upload: Annotated[UploadFile, File()],
+    filename: str = Form(""),
     folder_id: str = Form(""),
     is_public: bool = Form(False),
 ):
+    # Without a name in the form the file keeps its own (some browsers send a full path).
+    name = filename.strip() or PureWindowsPath(upload.filename or "").name
     model = FileViewModel(
         filename=filename.strip(),
-        size_bytes=size_bytes,
         bucket_id=bucket_id,
         uploader_id=uploader_id,
-        mime_type=mime_type.strip() or None,
         folder_id=parse_folder_id(folder_id),
         is_public=is_public,
     )
+
+    def form_error(message: str):
+        return render_form(
+            request, "files/create.html", model, files, buckets, users, message
+        )
+
+    if not upload.filename:
+        return form_error("Choose a file to upload.")
+    # Same validation as POST /api/buckets/{bucket_id}/files/uploads.
+    try:
+        checked = FileUploadRequest(
+            filename=name,
+            size_bytes=file_size(upload),
+            content_type=upload.content_type,
+            folder_id=model.folder_id,
+        )
+    except ValidationError as error:
+        return form_error(error.errors()[0]["msg"].removeprefix("Value error, "))
+
     try:
         file = files.create(
             bucket_id=bucket_id,
             uploader_id=uploader_id,
-            filename=model.filename,
-            size_bytes=model.size_bytes,
-            mime_type=model.mime_type,
-            folder_id=model.folder_id,
-            is_public=model.is_public,
+            filename=checked.filename,
+            content=upload.file,
+            size_bytes=checked.size_bytes,
+            content_type=checked.content_type,
+            folder_id=checked.folder_id,
+            is_public=is_public,
         )
     except ServiceError as error:
-        return render_form(
-            request,
-            "files/create.html",
-            model,
-            files,
-            buckets,
-            users,
-            error.message,
-        )
+        return form_error(error.message)
     return RedirectResponse(f"/files/{file.id}", status_code=303)
 
 

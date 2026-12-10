@@ -8,17 +8,17 @@
 
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 
-<form method="post" action="/files/create" style="max-width: 520px">
+<form method="post" action="/files/create" enctype="multipart/form-data" style="max-width: 520px">
     <div class="mb-3">
-        <label class="form-label" for="filename">Filename</label>
-        <input class="form-control" id="filename" name="filename" value="{{ model.filename }}"
-               required maxlength="500">
+        <label class="form-label" for="upload">File</label>
+        <input class="form-control" id="upload" name="upload" type="file" required>
+        <div class="form-text">Size and type are read from the file. Executables are refused.</div>
     </div>
 
     <div class="mb-3">
-        <label class="form-label" for="size_bytes">Size (bytes)</label>
-        <input class="form-control" id="size_bytes" name="size_bytes" type="number"
-               value="{{ model.size_bytes }}" required min="0">
+        <label class="form-label" for="filename">Filename <span class="text-muted">(optional)</span></label>
+        <input class="form-control" id="filename" name="filename" value="{{ model.filename }}"
+               maxlength="255" placeholder="Leave empty to keep the name of the file">
     </div>
 
     <div class="mb-3">
@@ -57,20 +57,13 @@
         </select>
     </div>
 
-    <div class="mb-3">
-        <label class="form-label" for="mime_type">MIME type <span class="text-muted">(optional)</span></label>
-        <input class="form-control" id="mime_type" name="mime_type"
-               value="{{ model.mime_type or '' }}" maxlength="255"
-               placeholder="e.g. image/png">
-    </div>
-
     <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="is_public" name="is_public"
                value="true" {% if model.is_public %}checked{% endif %}>
         <label class="form-check-label" for="is_public">Public file</label>
     </div>
 
-    <button type="submit" class="btn btn-primary">Create</button>
+    <button type="submit" class="btn btn-primary">Upload</button>
 </form>
 
 <p class="mt-3"><a href="/files">Back to list</a></p>
