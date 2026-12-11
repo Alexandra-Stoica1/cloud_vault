@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import LoginStreak, PointsAccount, User, UserSettings
+from app.models import LoginStreak, PointsAccount, Tier, User, UserSettings
 
 
 class UserRepository:
@@ -71,6 +71,11 @@ class UserRepository:
         user.email_verified = email_verified
         self.session.flush()
         return user
+
+    def set_tier(self, user: User, tier: Tier) -> None:
+        """users.tier_id caches the tier of the active subscription (free without one)."""
+        user.tier = tier
+        self.session.flush()
 
     def soft_delete(self, user: User) -> None:
         """Mark the user as deleted. The row and everything linked to it are kept."""
