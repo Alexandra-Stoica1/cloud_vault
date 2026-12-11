@@ -10,6 +10,7 @@ from app.services.exceptions import (
 )
 from app.services.file_service import FileService
 from app.services.folder_service import FolderService
+from app.services.subscription_service import CurrentPlan, SubscriptionService
 from app.services.tier_service import TierService
 from app.services.user_service import UserService
 
@@ -19,11 +20,13 @@ __all__ = [
     "BucketService",
     "BusinessRuleError",
     "ConflictError",
+    "CurrentPlan",
     "FileService",
     "FolderService",
     "NotFoundError",
     "PermissionDeniedError",
     "ServiceError",
+    "SubscriptionService",
     "TierService",
     "TokenPair",
     "UserService",
