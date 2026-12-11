@@ -12,6 +12,7 @@ from app.repositories import (
     FileRepository,
     FolderRepository,
     RefreshTokenRepository,
+    SubscriptionRepository,
     TierRepository,
     UserRepository,
 )
@@ -20,6 +21,7 @@ from app.repositories.interfaces import (
     FileRepositoryProtocol,
     FolderRepositoryProtocol,
     RefreshTokenRepositoryProtocol,
+    SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
     UserRepositoryProtocol,
 )
@@ -28,6 +30,7 @@ from app.services import (
     BucketService,
     FileService,
     FolderService,
+    SubscriptionService,
     TierService,
     UserService,
 )
@@ -84,6 +87,10 @@ def get_folder_repository(session: DbSession) -> FolderRepositoryProtocol:
     return FolderRepository(session)
 
 
+def get_subscription_repository(session: DbSession) -> SubscriptionRepositoryProtocol:
+    return SubscriptionRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -96,7 +103,9 @@ FileRepositoryDep = Annotated[FileRepositoryProtocol, Depends(get_file_repositor
 FolderRepositoryDep = Annotated[
     FolderRepositoryProtocol, Depends(get_folder_repository)
 ]
-
+SubscriptionRepositoryDep = Annotated[
+    SubscriptionRepositoryProtocol, Depends(get_subscription_repository)
+]
 
 # Services (business layer)
 
@@ -111,6 +120,17 @@ def get_user_service(
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def get_subscription_service(
+    subscriptions: SubscriptionRepositoryDep, buckets: BucketRepositoryDep
+) -> SubscriptionService:
+    return SubscriptionService(subscriptions, buckets)
+
+
+SubscriptionServiceDep = Annotated[
+    SubscriptionService, Depends(get_subscription_service)
+]
 
 
 def get_auth_service(
