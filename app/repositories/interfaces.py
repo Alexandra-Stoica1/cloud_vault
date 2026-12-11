@@ -4,7 +4,16 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
-from app.models import Bucket, File, FileStatus, Folder, RefreshToken, Tier, User
+from app.models import (
+    Bucket,
+    File,
+    FileStatus,
+    Folder,
+    RefreshToken,
+    Subscription,
+    Tier,
+    User,
+)
 
 
 @runtime_checkable
@@ -208,3 +217,8 @@ class FolderRepositoryProtocol(Protocol):
     ) -> Folder: ...
 
     def delete(self, folder: Folder) -> None: ...
+
+
+@runtime_checkable
+class SubscriptionRepositoryProtocol(Protocol):
+    def get_active(self, user_id: uuid.UUID) -> Subscription | None: ...
