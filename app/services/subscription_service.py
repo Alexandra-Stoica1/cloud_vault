@@ -101,9 +101,10 @@ class SubscriptionService:
         return self.get_current(user)
 
     def end_if_expired(self, user: User) -> None:
-        """Called at sign-in: an expired subscription is deactivated and the user goes
-        back to the free plan. The caller commits. Files above the free limits are kept,
-        but new uploads are refused until space is freed or a plan is bought again."""
+        """Called at sign-in and when the tokens are refreshed: an expired subscription
+        is deactivated and the user goes back to the free plan. The caller commits.
+        Files above the free limits are kept, but new uploads are refused until space
+        is freed or a plan is bought again."""
         active = self.subscriptions.get_active(user.id)
         if active is None or active.expires_at > datetime.now(UTC):
             return

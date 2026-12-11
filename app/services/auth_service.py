@@ -100,6 +100,9 @@ class AuthService:
 
         # Rotation: the old refresh token can no longer be used.
         self.refresh_tokens.revoke(stored)
+        # An expired plan ends here too, not only at the next sign-in: clients refresh
+        # every few minutes, while a refresh token lives for days.
+        self.subscription_service.end_if_expired(stored.user)
         tokens = self._issue_tokens(stored.user)
         self.session.commit()
         logger.debug("Tokens refreshed for user %s", stored.user_id)
