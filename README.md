@@ -7,7 +7,8 @@ through public links.
 Main features:
 
 - **Tiers** (`free`, `standard`, `premium`) with a storage quota, a maximum file size and a
-  maximum number of shared buckets; paid tiers are bought through subscriptions.
+  maximum number of shared buckets; paid tiers are bought through 30-day subscriptions, and
+  every payment is kept as a transaction.
 - **Personal and shared buckets**: personal buckets count toward the owner's quota, shared
   buckets have members (`owner` / `member`) invited by e-mail.
 - **Folders and files**: folder trees inside a bucket. File contents live in object storage
@@ -248,6 +249,41 @@ The plans are read often and change rarely, so `TierService` keeps them in an in
 The bucket and upload limits are read from the database, not from this cache, so a changed limit
 applies immediately.
 
+## Subscriptions and transactions API
+
+All endpoints need `Authorization: Bearer <access_token>` and work on the signed-in user.
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/subscriptions/me` | - | `200` current plan (`tier`), active `subscription` (`null` on the free plan), `used_bytes`, `shared_buckets` |
+| POST | `/api/subscriptions` | `tier_id` | `200` the new current plan; `400` the user does not fit the plan, `404` unknown plan, `409` already on this plan |
+| GET | `/api/transactions` | - | `200` the user's payments, newest first: `amount`, `currency`, `tier`, `tier_id`, `status`, `created_at` |
+
+Changing the plan (`SubscriptionService.change_plan`):
+
+- **Paid plan:** bought at once. A `confirmed` transaction is recorded at the plan price in RON
+  (the payment is simulated; there is no payment provider yet) and a 30-day subscription starts.
+- **Free plan:** ends the active subscription; no transaction is recorded.
+- The previous subscription is closed (kept as history, `is_active = false`); its remaining days
+  are not refunded. The same plan cannot be bought again while it is active (`409`): to extend it,
+  the user buys it again after it ends.
+- **Limits:** a plan is refused (`400`) when the user already uses more storage in personal buckets
+  (`used_bytes`) or owns more shared buckets than it allows. The message also says by how much the
+  storage is over the limit, e.g. "You use 5 GB, which is 1 B more than the 5 GB of the 'free'
+  plan."
+- `users.tier_id` is a cache of the active subscription's tier. The partial unique index
+  `uq_subscriptions_user_id_active` keeps at most one active subscription per user; a concurrent
+  change gets `409`.
+
+Expiry: subscriptions are not renewed automatically. At sign-in (`/api/auth/login`) and at every
+token refresh (`/api/auth/refresh`), an expired subscription is deactivated and the user goes back
+to the free plan, in the same transaction as the new tokens. Files above the free limits are kept,
+but new uploads are refused by the quota check until space is freed or a plan is bought again.
+
+On the admin pages, choosing a plan when creating or editing a user goes through the same steps
+(`SubscriptionService.assign_plan`): a paid plan gets a 30-day subscription without a payment, the
+free plan ends the active one, and the same limits apply, with the error shown in the form.
+
 ## Database migrations (Alembic)
 
 1. Edit a model in `app/models/`. A new model must also be imported in `app/models/__init__.py`,
@@ -292,7 +328,7 @@ Every module has its own logger (`logging.getLogger(__name__)`).
 | Level | Used for |
 |---|---|
 | `DEBUG` | cache hits and misses, token refreshes (only with `LOG_LEVEL=DEBUG`) |
-| `INFO` | sign-ins, created, updated and deleted users, buckets, files and tiers; refused requests (4xx) |
+| `INFO` | sign-ins, created, updated and deleted users, buckets, files and tiers; plan changes and expired subscriptions; refused requests (4xx) |
 | `WARNING` | reuse of a revoked refresh token, non-admins trying the admin pages |
 | `ERROR` | unhandled errors, with the traceback |
 
