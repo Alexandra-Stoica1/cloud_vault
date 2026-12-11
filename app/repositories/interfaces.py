@@ -4,7 +4,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
-from app.models import Bucket, File, FileStatus, Folder, RefreshToken, Tier, User
+from app.models import (
+    Bucket,
+    File,
+    FileStatus,
+    Folder,
+    RefreshToken,
+    Subscription,
+    Tier,
+    Transaction,
+    User,
+)
 
 
 @runtime_checkable
@@ -48,6 +58,8 @@ class UserRepositoryProtocol(Protocol):
         bio: str | None,
         email_verified: bool,
     ) -> User: ...
+
+    def set_tier(self, user: User, tier: Tier) -> None: ...
 
     def soft_delete(self, user: User) -> None: ...
 
@@ -208,3 +220,23 @@ class FolderRepositoryProtocol(Protocol):
     ) -> Folder: ...
 
     def delete(self, folder: Folder) -> None: ...
+
+
+@runtime_checkable
+class SubscriptionRepositoryProtocol(Protocol):
+    def get_active(self, user_id: uuid.UUID) -> Subscription | None: ...
+
+    def add(
+        self, user_id: uuid.UUID, tier_id: uuid.UUID, expires_at: datetime
+    ) -> Subscription: ...
+
+    def deactivate(self, subscription: Subscription) -> None: ...
+
+
+@runtime_checkable
+class TransactionRepositoryProtocol(Protocol):
+    def get_by_user(self, user_id: uuid.UUID) -> Sequence[Transaction]: ...
+
+    def add(
+        self, user_id: uuid.UUID, tier_id: uuid.UUID, amount: Decimal, status: str
+    ) -> Transaction: ...

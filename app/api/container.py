@@ -12,7 +12,9 @@ from app.repositories import (
     FileRepository,
     FolderRepository,
     RefreshTokenRepository,
+    SubscriptionRepository,
     TierRepository,
+    TransactionRepository,
     UserRepository,
 )
 from app.repositories.interfaces import (
@@ -20,7 +22,9 @@ from app.repositories.interfaces import (
     FileRepositoryProtocol,
     FolderRepositoryProtocol,
     RefreshTokenRepositoryProtocol,
+    SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
+    TransactionRepositoryProtocol,
     UserRepositoryProtocol,
 )
 from app.services import (
@@ -28,7 +32,9 @@ from app.services import (
     BucketService,
     FileService,
     FolderService,
+    SubscriptionService,
     TierService,
+    TransactionService,
     UserService,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
@@ -84,6 +90,14 @@ def get_folder_repository(session: DbSession) -> FolderRepositoryProtocol:
     return FolderRepository(session)
 
 
+def get_subscription_repository(session: DbSession) -> SubscriptionRepositoryProtocol:
+    return SubscriptionRepository(session)
+
+
+def get_transaction_repository(session: DbSession) -> TransactionRepositoryProtocol:
+    return TransactionRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -96,9 +110,32 @@ FileRepositoryDep = Annotated[FileRepositoryProtocol, Depends(get_file_repositor
 FolderRepositoryDep = Annotated[
     FolderRepositoryProtocol, Depends(get_folder_repository)
 ]
-
+SubscriptionRepositoryDep = Annotated[
+    SubscriptionRepositoryProtocol, Depends(get_subscription_repository)
+]
+TransactionRepositoryDep = Annotated[
+    TransactionRepositoryProtocol, Depends(get_transaction_repository)
+]
 
 # Services (business layer)
+
+
+def get_subscription_service(
+    session: DbSession,
+    subscriptions: SubscriptionRepositoryDep,
+    transactions: TransactionRepositoryDep,
+    tiers: TierRepositoryDep,
+    users: UserRepositoryDep,
+    buckets: BucketRepositoryDep,
+) -> SubscriptionService:
+    return SubscriptionService(
+        session, subscriptions, transactions, tiers, users, buckets
+    )
+
+
+SubscriptionServiceDep = Annotated[
+    SubscriptionService, Depends(get_subscription_service)
+]
 
 
 def get_user_service(
@@ -106,8 +143,9 @@ def get_user_service(
     users: UserRepositoryDep,
     tiers: TierRepositoryDep,
     refresh_tokens: RefreshTokenRepositoryDep,
+    subscription_service: SubscriptionServiceDep,
 ) -> UserService:
-    return UserService(session, users, tiers, refresh_tokens)
+    return UserService(session, users, tiers, refresh_tokens, subscription_service)
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
@@ -118,8 +156,11 @@ def get_auth_service(
     users: UserRepositoryDep,
     refresh_tokens: RefreshTokenRepositoryDep,
     user_service: UserServiceDep,
+    subscription_service: SubscriptionServiceDep,
 ) -> AuthService:
-    return AuthService(session, users, refresh_tokens, user_service)
+    return AuthService(
+        session, users, refresh_tokens, user_service, subscription_service
+    )
 
 
 def get_bucket_service(
@@ -181,3 +222,12 @@ def get_folder_service(
 
 
 FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]
+
+
+def get_transaction_service(
+    transactions: TransactionRepositoryDep,
+) -> TransactionService:
+    return TransactionService(transactions)
+
+
+TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]
