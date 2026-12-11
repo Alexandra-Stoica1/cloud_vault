@@ -154,8 +154,11 @@ def get_auth_service(
     users: UserRepositoryDep,
     refresh_tokens: RefreshTokenRepositoryDep,
     user_service: UserServiceDep,
+    subscription_service: SubscriptionServiceDep,
 ) -> AuthService:
-    return AuthService(session, users, refresh_tokens, user_service)
+    return AuthService(
+        session, users, refresh_tokens, user_service, subscription_service
+    )
 
 
 def get_bucket_service(

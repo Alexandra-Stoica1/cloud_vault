@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.exc import IntegrityError
 
 from app.core.formatting import format_size
-from app.models import Subscription, Tier, TransactionStatus, User
+from app.models import Subscription, Tier, TierType, TransactionStatus, User
 from app.repositories.interfaces import (
     BucketRepositoryProtocol,
     SubscriptionRepositoryProtocol,
@@ -23,6 +23,7 @@ SUBSCRIPTION_DAYS = 30
 TIER_NOT_FOUND = "The selected plan does not exist."
 SAME_PLAN = "You are already on this plan."
 PLAN_CHANGED = "Your plan was changed by another request. Try again."
+FREE_TIER_MISSING = "The free plan is missing."
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,27 @@ class SubscriptionService:
             "User %s moved from the %s to the %s plan", user.id, old_tier, tier.type
         )
         return self.get_current(user)
+
+    def end_if_expired(self, user: User) -> None:
+        """Called at sign-in: an expired subscription is deactivated and the user goes
+        back to the free plan. The caller commits. Files above the free limits are kept,
+        but new uploads are refused until space is freed or a plan is bought again."""
+        active = self.subscriptions.get_active(user.id)
+        if active is None or active.expires_at > datetime.now(UTC):
+            return
+        self.subscriptions.deactivate(active)
+        self.users.set_tier(user, self._free_tier())
+        logger.info(
+            "Subscription %s of user %s expired: back to the free plan",
+            active.id,
+            user.id,
+        )
+
+    def _free_tier(self) -> Tier:
+        tier = self.tiers.get_by_type(TierType.FREE)
+        if tier is None:
+            raise NotFoundError(FREE_TIER_MISSING)
+        return tier
 
     def _check_fits(self, user: User, tier: Tier) -> None:
         """A smaller plan must still hold what the user already has."""

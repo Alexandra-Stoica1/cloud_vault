@@ -18,6 +18,7 @@ from app.repositories.interfaces import (
     UserRepositoryProtocol,
 )
 from app.services.exceptions import AuthenticationError, PermissionDeniedError
+from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
@@ -41,12 +42,14 @@ class AuthService:
         users: UserRepositoryProtocol,
         refresh_tokens: RefreshTokenRepositoryProtocol,
         user_service: UserService,
+        subscription_service: SubscriptionService,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
         self.users = users
         self.refresh_tokens = refresh_tokens
         self.user_service = user_service
+        self.subscription_service = subscription_service
 
     def register(self, email: str, username: str, password: str) -> User:
         """Create a free account. Raises ConflictError if the email or username is taken."""
@@ -54,6 +57,8 @@ class AuthService:
 
     def login(self, email: str, password: str) -> TokenPair:
         user = self._authenticate(email, password)
+        # An expired plan ends here, in the same transaction as the new tokens.
+        self.subscription_service.end_if_expired(user)
         tokens = self._issue_tokens(user)
         self.session.commit()
 
