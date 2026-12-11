@@ -20,6 +20,7 @@ from app.services.exceptions import (
     NotFoundError,
     ServiceError,
 )
+from app.services.subscription_service import SubscriptionService
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +54,14 @@ class UserService:
         users: UserRepositoryProtocol,
         tiers: TierRepositoryProtocol,
         refresh_tokens: RefreshTokenRepositoryProtocol,
+        subscription_service: SubscriptionService,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
         self.users = users
         self.tiers = tiers
         self.refresh_tokens = refresh_tokens
+        self.subscription_service = subscription_service
 
     def list_all(self) -> Sequence[User]:
         return self.users.get_all()
@@ -82,18 +85,21 @@ class UserService:
         `tier` is the tier type, e.g. "free"."""
         email = email.lower()  # login looks e-mails up in lower case
         self._check_unique(email, username)
-        tier_id = self._get_tier(tier).id
+        new_tier = self._get_tier(tier)
 
         try:
             user = self.users.add(
                 email=email,
                 username=username,
                 password_hash=hash_password(password),
-                tier_id=tier_id,
+                tier_id=new_tier.id,
                 bio=bio,
                 email_verified=email_verified,
                 referral_code=generate_referral_code(),
             )
+            # A paid plan chosen on the admin pages starts its subscription too.
+            if new_tier.price_ron > 0:
+                self.subscription_service.assign_plan(user, new_tier)
             self.session.commit()
         except IntegrityError as error:
             self._raise_integrity_error(error)
@@ -113,14 +119,18 @@ class UserService:
         user = self.get(user_id)
         email = email.lower()
         self._check_unique(email, username, exclude_id=user.id)
-        tier_id = self._get_tier(tier).id
+        new_tier = self._get_tier(tier)
 
         try:
+            # A new plan goes through the subscriptions, so users.tier_id never
+            # disagrees with them. Raises BusinessRuleError if the user does not fit.
+            if new_tier.id != user.tier_id:
+                self.subscription_service.assign_plan(user, new_tier)
             self.users.update(
                 user,
                 email=email,
                 username=username,
-                tier_id=tier_id,
+                tier_id=new_tier.id,
                 bio=bio,
                 email_verified=email_verified,
             )

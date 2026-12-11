@@ -120,18 +120,6 @@ TransactionRepositoryDep = Annotated[
 # Services (business layer)
 
 
-def get_user_service(
-    session: DbSession,
-    users: UserRepositoryDep,
-    tiers: TierRepositoryDep,
-    refresh_tokens: RefreshTokenRepositoryDep,
-) -> UserService:
-    return UserService(session, users, tiers, refresh_tokens)
-
-
-UserServiceDep = Annotated[UserService, Depends(get_user_service)]
-
-
 def get_subscription_service(
     session: DbSession,
     subscriptions: SubscriptionRepositoryDep,
@@ -148,6 +136,19 @@ def get_subscription_service(
 SubscriptionServiceDep = Annotated[
     SubscriptionService, Depends(get_subscription_service)
 ]
+
+
+def get_user_service(
+    session: DbSession,
+    users: UserRepositoryDep,
+    tiers: TierRepositoryDep,
+    refresh_tokens: RefreshTokenRepositoryDep,
+    subscription_service: SubscriptionServiceDep,
+) -> UserService:
+    return UserService(session, users, tiers, refresh_tokens, subscription_service)
+
+
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
 def get_auth_service(
