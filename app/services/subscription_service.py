@@ -124,10 +124,12 @@ class SubscriptionService:
     def _check_fits(self, user: User, tier: Tier) -> None:
         """A smaller plan must still hold what the user already has."""
         used = self.buckets.used_bytes_by_owner(user.id)
-        if used > tier.storage_limit_bytes:
+        limit = tier.storage_limit_bytes
+        if used > limit:
+            # The difference is shown too: rounded sizes alone can look equal.
             raise BusinessRuleError(
-                f"You use {format_size(used)}, more than the "
-                f"{format_size(tier.storage_limit_bytes)} of the '{tier.type}' plan. "
+                f"You use {format_size(used)}, which is {format_size(used - limit)} "
+                f"more than the {format_size(limit)} of the '{tier.type}' plan. "
                 "Delete some files first."
             )
         if tier.max_shared_buckets is not None:
