@@ -11,6 +11,7 @@ from app.api.routers import (
     health,
     subscriptions_api,
     tiers_api,
+    transactions_api,
     users,
 )
 
@@ -26,5 +27,6 @@ api_router.include_router(tiers_api.router)
 api_router.include_router(folders_api.router)
 api_router.include_router(files_api.router)
 api_router.include_router(subscriptions_api.router)
+api_router.include_router(transactions_api.router)
 
 __all__ = ["api_router"]

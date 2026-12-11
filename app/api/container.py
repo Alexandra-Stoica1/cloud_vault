@@ -34,6 +34,7 @@ from app.services import (
     FolderService,
     SubscriptionService,
     TierService,
+    TransactionService,
     UserService,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
@@ -220,3 +221,12 @@ def get_folder_service(
 
 
 FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]
+
+
+def get_transaction_service(
+    transactions: TransactionRepositoryDep,
+) -> TransactionService:
+    return TransactionService(transactions)
+
+
+TransactionServiceDep = Annotated[TransactionService, Depends(get_transaction_service)]
