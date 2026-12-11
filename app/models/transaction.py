@@ -1,11 +1,15 @@
 import uuid
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, sql_in
+
+if TYPE_CHECKING:
+    from app.models.tier import Tier
 
 
 class TransactionStatus(StrEnum):
@@ -39,3 +43,5 @@ class Transaction(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         nullable=False,
         server_default=text(f"'{TransactionStatus.PENDING.value}'"),
     )
+
+    tier_purchased: Mapped["Tier"] = relationship()

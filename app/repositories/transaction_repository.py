@@ -1,7 +1,9 @@
 import uuid
+from collections.abc import Sequence
 from decimal import Decimal
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import Transaction
 
@@ -9,6 +11,16 @@ from app.models import Transaction
 class TransactionRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
+
+    def get_by_user(self, user_id: uuid.UUID) -> Sequence[Transaction]:
+        """The user's payments with the tier bought, newest first."""
+        stmt = (
+            select(Transaction)
+            .where(Transaction.user_id == user_id)
+            .options(joinedload(Transaction.tier_purchased))
+            .order_by(Transaction.created_at.desc())
+        )
+        return self.session.scalars(stmt).all()
 
     def add(
         self, user_id: uuid.UUID, tier_id: uuid.UUID, amount: Decimal, status: str
