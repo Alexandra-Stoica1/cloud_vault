@@ -12,6 +12,7 @@ from app.services.file_service import FileService
 from app.services.folder_service import FolderService
 from app.services.subscription_service import CurrentPlan, SubscriptionService
 from app.services.tier_service import TierService
+from app.services.transaction_service import TransactionService
 from app.services.user_service import UserService
 
 __all__ = [
@@ -29,5 +30,6 @@ __all__ = [
     "SubscriptionService",
     "TierService",
     "TokenPair",
+    "TransactionService",
     "UserService",
 ]

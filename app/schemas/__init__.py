@@ -29,6 +29,7 @@ from app.schemas.subscription import (
     SubscriptionResponse,
 )
 from app.schemas.tier import TierRequest, TierResponse
+from app.schemas.transaction import TransactionResponse
 from app.schemas.user import UserViewModel
 
 __all__ = [
@@ -56,6 +57,7 @@ __all__ = [
     "TierRequest",
     "TierResponse",
     "TokenResponse",
+    "TransactionResponse",
     "UserResponse",
     "UserViewModel",
 ]
