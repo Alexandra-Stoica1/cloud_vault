@@ -23,7 +23,11 @@ from app.schemas.file import (
     PresignedUploadResponse,
 )
 from app.schemas.folder import FolderRequest, FolderResponse
-from app.schemas.subscription import CurrentPlanResponse, SubscriptionResponse
+from app.schemas.subscription import (
+    CurrentPlanResponse,
+    SubscriptionRequest,
+    SubscriptionResponse,
+)
 from app.schemas.tier import TierRequest, TierResponse
 from app.schemas.user import UserViewModel
 
@@ -47,6 +51,7 @@ __all__ = [
     "PresignedUploadResponse",
     "RefreshRequest",
     "RegisterRequest",
+    "SubscriptionRequest",
     "SubscriptionResponse",
     "TierRequest",
     "TierResponse",

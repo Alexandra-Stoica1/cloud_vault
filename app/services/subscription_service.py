@@ -1,13 +1,28 @@
 import logging
+import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from app.models import Subscription, Tier, User
+from sqlalchemy.exc import IntegrityError
+
+from app.core.formatting import format_size
+from app.models import Subscription, Tier, TransactionStatus, User
 from app.repositories.interfaces import (
     BucketRepositoryProtocol,
     SubscriptionRepositoryProtocol,
+    TierRepositoryProtocol,
+    TransactionRepositoryProtocol,
+    UnitOfWork,
+    UserRepositoryProtocol,
 )
+from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
 
 logger = logging.getLogger(__name__)
+
+SUBSCRIPTION_DAYS = 30
+TIER_NOT_FOUND = "The selected plan does not exist."
+SAME_PLAN = "You are already on this plan."
+PLAN_CHANGED = "Your plan was changed by another request. Try again."
 
 
 @dataclass(frozen=True)
@@ -21,11 +36,18 @@ class CurrentPlan:
 class SubscriptionService:
     def __init__(
         self,
+        session: UnitOfWork,
         subscriptions: SubscriptionRepositoryProtocol,
+        transactions: TransactionRepositoryProtocol,
+        tiers: TierRepositoryProtocol,
+        users: UserRepositoryProtocol,
         buckets: BucketRepositoryProtocol,
     ) -> None:
-        """The dependencies are injected by the container (app/api/container.py)."""
+        self.session = session
         self.subscriptions = subscriptions
+        self.transactions = transactions
+        self.tiers = tiers
+        self.users = users
         self.buckets = buckets
 
     def get_current(self, user: User) -> CurrentPlan:
@@ -36,3 +58,60 @@ class SubscriptionService:
             used_bytes=self.buckets.used_bytes_by_owner(user.id),
             shared_buckets=self.buckets.count_shared_by_owner(user.id),
         )
+
+    def change_plan(self, user: User, tier_id: uuid.UUID) -> CurrentPlan:
+        """Move the user to another plan, up or down. A paid plan is bought at once: the
+        payment is recorded as a confirmed transaction and a 30-day subscription starts.
+        The free plan needs neither. A plan whose limits are below what the user already uses is refused."""
+        tier = self.tiers.get_by_id(tier_id)
+        if tier is None:
+            raise NotFoundError(TIER_NOT_FOUND)
+        if tier.id == user.tier_id:
+            raise ConflictError(SAME_PLAN)
+        self._check_fits(user, tier)
+
+        old_tier = user.tier.type
+        active = self.subscriptions.get_active(user.id)
+        try:
+            # The remaining days of the old subscription are not refunded.
+            if active is not None:
+                self.subscriptions.deactivate(active)
+            if tier.price_ron > 0:
+                self.transactions.add(
+                    user.id,
+                    tier.id,
+                    amount=tier.price_ron,
+                    status=TransactionStatus.CONFIRMED,
+                )
+                self.subscriptions.add(
+                    user.id,
+                    tier.id,
+                    expires_at=datetime.now(UTC) + timedelta(days=SUBSCRIPTION_DAYS),
+                )
+            self.users.set_tier(user, tier)
+            self.session.commit()
+        except IntegrityError as error:
+            # Another request activated a subscription for the same user meanwhile.
+            self.session.rollback()
+            raise ConflictError(PLAN_CHANGED) from error
+        logger.info(
+            "User %s moved from the %s to the %s plan", user.id, old_tier, tier.type
+        )
+        return self.get_current(user)
+
+    def _check_fits(self, user: User, tier: Tier) -> None:
+        """A smaller plan must still hold what the user already has."""
+        used = self.buckets.used_bytes_by_owner(user.id)
+        if used > tier.storage_limit_bytes:
+            raise BusinessRuleError(
+                f"You use {format_size(used)}, more than the "
+                f"{format_size(tier.storage_limit_bytes)} of the '{tier.type}' plan. "
+                "Delete some files first."
+            )
+        if tier.max_shared_buckets is not None:
+            shared = self.buckets.count_shared_by_owner(user.id)
+            if shared > tier.max_shared_buckets:
+                raise BusinessRuleError(
+                    f"You own {shared} shared bucket(s); the '{tier.type}' plan allows "
+                    f"{tier.max_shared_buckets}. Delete some of them first."
+                )

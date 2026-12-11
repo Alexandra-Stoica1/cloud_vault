@@ -23,3 +23,11 @@ class CurrentPlanResponse(BaseModel):
     subscription: SubscriptionResponse | None  # null on the free plan
     used_bytes: int
     shared_buckets: int
+
+
+class SubscriptionRequest(BaseModel):
+    """POST body: the plan to move to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tier_id: uuid.UUID

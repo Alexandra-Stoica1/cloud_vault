@@ -14,6 +14,7 @@ from app.repositories import (
     RefreshTokenRepository,
     SubscriptionRepository,
     TierRepository,
+    TransactionRepository,
     UserRepository,
 )
 from app.repositories.interfaces import (
@@ -23,6 +24,7 @@ from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
     SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
+    TransactionRepositoryProtocol,
     UserRepositoryProtocol,
 )
 from app.services import (
@@ -91,6 +93,10 @@ def get_subscription_repository(session: DbSession) -> SubscriptionRepositoryPro
     return SubscriptionRepository(session)
 
 
+def get_transaction_repository(session: DbSession) -> TransactionRepositoryProtocol:
+    return TransactionRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -105,6 +111,9 @@ FolderRepositoryDep = Annotated[
 ]
 SubscriptionRepositoryDep = Annotated[
     SubscriptionRepositoryProtocol, Depends(get_subscription_repository)
+]
+TransactionRepositoryDep = Annotated[
+    TransactionRepositoryProtocol, Depends(get_transaction_repository)
 ]
 
 # Services (business layer)
@@ -123,9 +132,16 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
 def get_subscription_service(
-    subscriptions: SubscriptionRepositoryDep, buckets: BucketRepositoryDep
+    session: DbSession,
+    subscriptions: SubscriptionRepositoryDep,
+    transactions: TransactionRepositoryDep,
+    tiers: TierRepositoryDep,
+    users: UserRepositoryDep,
+    buckets: BucketRepositoryDep,
 ) -> SubscriptionService:
-    return SubscriptionService(subscriptions, buckets)
+    return SubscriptionService(
+        session, subscriptions, transactions, tiers, users, buckets
+    )
 
 
 SubscriptionServiceDep = Annotated[
