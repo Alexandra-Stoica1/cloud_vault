@@ -30,7 +30,7 @@ from app.services.exceptions import (
 from app.services.file_objects import (
     build_file_key,
     build_upload_key,
-    remove_objects,
+    remove_unused_objects,
     stored_key,
 )
 from app.storage import ObjectStorageProtocol, PresignedDownload, PresignedUpload
@@ -356,9 +356,9 @@ class FileService:
         return file
 
     def _delete(self, file: File) -> None:
-        """Remove the row, give back its space and delete the stored object. The row goes
-        first: if MinIO fails afterwards only an unused object is left behind, never a
-        listed file without content."""
+        """Remove the row, give back its space and delete the stored object, unless a
+        duplicate still uses it. The row goes first: if MinIO fails afterwards only an
+        unused object is left behind, never a listed file without content."""
         # Read before the delete: the deleted object cannot be used after the commit.
         file_id, bucket_id, size_bytes = file.id, file.bucket_id, file.size_bytes
         ready = file.status == FileStatus.READY
@@ -369,7 +369,7 @@ class FileService:
         if ready:
             self.buckets.add_used_bytes(bucket_id, -size_bytes)
         self.session.commit()
-        remove_objects(self.storage, [key])
+        remove_unused_objects(self.storage, self.files, [key])
         logger.info("File %s deleted from bucket %s", file_id, bucket_id)
 
     def _add_pending(
@@ -431,32 +431,70 @@ class FileService:
         digest = hashlib.sha256()
         for chunk in self.storage.iter_chunks(upload_key):
             digest.update(chunk)
+        content_hash = digest.hexdigest()
 
-        self.storage.copy(upload_key, file.file_key)
+        # Deduplication: the uploader already has a file with this content, so the new
+        # file reuses its object instead of storing a second copy.
+        original = self._find_original(file, content_hash)
+        file_key = original.file_key if original is not None else file.file_key
+        if original is None:
+            self.storage.copy(upload_key, file_key)
         try:
             # Formats filetype does not know (e.g. text) keep the declared type.
             confirmed = self.files.mark_ready(
                 file.id,
                 mime_type=detected.mime if detected is not None else file.mime_type,
-                content_hash=digest.hexdigest(),
+                content_hash=content_hash,
+                file_key=file_key,
+                original_file_id=original.id if original is not None else None,
             )
+            # A duplicate still counts with its full size: the quota is what the user
+            # sees in the buckets, not what MinIO stores.
             if confirmed:
                 self.buckets.add_used_bytes(file.bucket_id, file.size_bytes)
             self.session.commit()
         except IntegrityError as error:
-            # Another file with the same name was confirmed in the meantime.
-            self.storage.delete(file.file_key)
+            # Another file with the same name was confirmed in the meantime. A shared
+            # object belongs to the original and stays.
+            if original is None:
+                self.storage.delete(file_key)
             self._raise_integrity_error(error)
+        if original is not None and self.storage.stat(file_key) is None:
+            # The original was deleted with its object meanwhile: the upload has the same
+            # content, so it takes the object's place.
+            self.storage.copy(upload_key, file_key)
         self.storage.delete(upload_key)
         self.session.refresh(file)
-        logger.info(
-            "Upload of file %s (%d bytes) confirmed in bucket %s for user %s",
-            file.id,
-            file.size_bytes,
-            file.bucket_id,
-            file.uploader_id,
-        )
+        if original is not None:
+            logger.info(
+                "Upload of file %s confirmed in bucket %s for user %s as a duplicate "
+                "of file %s",
+                file.id,
+                file.bucket_id,
+                file.uploader_id,
+                original.id,
+            )
+        else:
+            logger.info(
+                "Upload of file %s (%d bytes) confirmed in bucket %s for user %s",
+                file.id,
+                file.size_bytes,
+                file.bucket_id,
+                file.uploader_id,
+            )
         return file
+
+    def _find_original(self, file: File, content_hash: str) -> File | None:
+        """A ready file with the same content and the same uploader, if the uploader
+        turned deduplication on in their settings."""
+        uploader = file.uploader
+        if (
+            uploader is None
+            or uploader.settings is None
+            or not uploader.settings.dedup_enabled
+        ):
+            return None
+        return self.files.find_ready_copy(uploader.id, content_hash, file.size_bytes)
 
     def _get_own_upload(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:
         """The file, if the user uploaded it and still has access to its bucket. 404

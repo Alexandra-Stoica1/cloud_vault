@@ -13,7 +13,8 @@ Main features:
   buckets have members (`owner` / `member`) invited by e-mail.
 - **Folders and files**: folder trees inside a bucket. File contents live in object storage
   (MinIO, S3-compatible); the database keeps only the metadata.
-- **Deduplication**: identical uploads are detected by their SHA-256 hash.
+- **Deduplication**: when a user turns it on, an upload with the same SHA-256 as one of their
+  files is marked as a duplicate and reuses the stored object instead of a second copy.
 - **Public share links** with optional expiry and an access counter.
 - **Points system**: users earn points (uploads, login streaks, referrals, ...) and spend them on rewards.
 - **Referrals, notifications and audit logs.**
@@ -284,6 +285,28 @@ On the admin pages, choosing a plan when creating or editing a user goes through
 (`SubscriptionService.assign_plan`): a paid plan gets a 30-day subscription without a payment, the
 free plan ends the active one, and the same limits apply, with the error shown in the form.
 
+## Settings API and deduplication
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/users/me/settings` | - | `200` `dedup_enabled`, `updated_at` |
+| PUT | `/api/users/me/settings` | `dedup_enabled` | `200` the new settings |
+
+Deduplication is off by default and applies per user, to the uploads confirmed after it is turned
+on:
+
+- On confirm (`POST /api/files/{id}/confirm`) the API already computes the SHA-256 of the upload.
+  If the uploader has a ready file with the same hash and size, in any bucket, the new file gets
+  `is_duplicate = true`, `original_file_id` and the original's `file_key`: nothing is copied to
+  `files/`, and the upload object is removed.
+- `file_key` is therefore not unique. Deleting a file, a folder or a bucket removes an object from
+  MinIO only when no remaining file points to it, so deleting the original keeps the content of
+  its duplicates.
+- A duplicate is a normal file for the user: it can be renamed, moved, downloaded and deleted, and
+  it counts toward the storage quota with its full size. Deduplication saves space in MinIO, not
+  in the quota.
+- `GET /api/buckets/{id}/files` and the other file responses include `is_duplicate`.
+
 ## Database migrations (Alembic)
 
 1. Edit a model in `app/models/`. A new model must also be imported in `app/models/__init__.py`,
@@ -328,7 +351,7 @@ Every module has its own logger (`logging.getLogger(__name__)`).
 | Level | Used for |
 |---|---|
 | `DEBUG` | cache hits and misses, token refreshes (only with `LOG_LEVEL=DEBUG`) |
-| `INFO` | sign-ins, created, updated and deleted users, buckets, files and tiers; plan changes and expired subscriptions; refused requests (4xx) |
+| `INFO` | sign-ins, created, updated and deleted users, buckets, files and tiers; plan changes and expired subscriptions; duplicate uploads and deduplication changes; refused requests (4xx) |
 | `WARNING` | reuse of a revoked refresh token, non-admins trying the admin pages |
 | `ERROR` | unhandled errors, with the traceback |
 

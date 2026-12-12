@@ -18,7 +18,7 @@ from app.services.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from app.services.file_objects import remove_objects, stored_key
+from app.services.file_objects import remove_unused_objects, stored_key
 from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
@@ -143,7 +143,7 @@ class BucketService:
         keys = [stored_key(file) for file in self.files.get_by_bucket(bucket_id)]
         self.buckets.delete(bucket)
         self.session.commit()
-        remove_objects(self.storage, keys)
+        remove_unused_objects(self.storage, self.files, keys)
         logger.info(
             "Bucket %s deleted with its folders and %d file(s) by %s",
             bucket_id,

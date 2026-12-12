@@ -31,9 +31,12 @@ class FileStatus(StrEnum):
 class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     """File metadata. The content lives in object storage (MinIO) under ``file_key``.
 
-    ``file_key`` is built from the id only (``files/{file_id}``): renaming or moving a file
-    never moves its object. A file is ``pending`` from the moment its upload URL is given
-    until the upload is confirmed; only ``ready`` files are listed and downloaded.
+    ``file_key`` is built from the id (``files/{file_id}``): renaming or moving a file
+    never moves its object. A duplicate (same content, same uploader, deduplication on)
+    gets the key of the file it copies instead, so several rows can share one object; the
+    object is removed only when no row uses it anymore. A file is ``pending`` from the
+    moment its upload URL is given until the upload is confirmed; only ``ready`` files are
+    listed and downloaded.
     """
 
     __tablename__ = "files"
@@ -78,7 +81,8 @@ class File(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     filename: Mapped[str] = mapped_column(String(500), nullable=False)
-    file_key: Mapped[str] = mapped_column(String(1000), nullable=False, unique=True)
+    # Not unique: duplicates share the object of the file they copy.
+    file_key: Mapped[str] = mapped_column(String(1000), nullable=False, index=True)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     mime_type: Mapped[str | None] = mapped_column(String(255))
     content_hash: Mapped[str | None] = mapped_column(String(64))  # SHA-256 hex

@@ -687,7 +687,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/buckets/{{bucketId}}/files?",
+              "raw": "{{baseUrl}}/api/buckets/{{bucketId}}/files",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -822,7 +822,7 @@
                 "confirm"
               ]
             },
-            "description": "Checks the size and the content, then the file becomes ready and counts toward the quota."
+            "description": "Checks the size and the content, then the file becomes ready and counts toward the quota. With deduplication on, a file with the same content as one of yours is marked is_duplicate and reuses its stored object."
           }
         },
         {
@@ -831,7 +831,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/files/{{fileId}}/download?",
+              "raw": "{{baseUrl}}/api/files/{{fileId}}/download",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1160,6 +1160,65 @@
               ]
             },
             "description": "The user's payments, newest first."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settings",
+      "item": [
+        {
+          "name": "Get settings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/me/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "me",
+                "settings"
+              ]
+            },
+            "description": "The preferences of the signed-in user; deduplication is off by default."
+          }
+        },
+        {
+          "name": "Update settings",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/me/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "me",
+                "settings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dedup_enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Replaces the preferences. With dedup_enabled, uploads with the same content as one of your files reuse its stored object."
           }
         }
       ]

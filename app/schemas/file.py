@@ -63,6 +63,8 @@ class FileResponse(BaseModel):
     filename: str
     size_bytes: int
     mime_type: str | None
+    # Same content as another file of the uploader: it reuses that file's stored object.
+    is_duplicate: bool
     status: str
     created_at: datetime
 

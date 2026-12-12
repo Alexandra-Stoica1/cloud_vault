@@ -14,6 +14,7 @@ from app.models import (
     Tier,
     Transaction,
     User,
+    UserSettings,
 )
 
 
@@ -60,6 +61,8 @@ class UserRepositoryProtocol(Protocol):
     ) -> User: ...
 
     def set_tier(self, user: User, tier: Tier) -> None: ...
+
+    def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings: ...
 
     def soft_delete(self, user: User) -> None: ...
 
@@ -160,6 +163,10 @@ class FileRepositoryProtocol(Protocol):
 
     def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int: ...
 
+    def find_ready_copy(
+        self, uploader_id: uuid.UUID, content_hash: str, size_bytes: int
+    ) -> File | None: ...
+
     def add(
         self,
         file_id: uuid.UUID,
@@ -175,7 +182,12 @@ class FileRepositoryProtocol(Protocol):
     ) -> File: ...
 
     def mark_ready(
-        self, file_id: uuid.UUID, mime_type: str | None, content_hash: str
+        self,
+        file_id: uuid.UUID,
+        mime_type: str | None,
+        content_hash: str,
+        file_key: str,
+        original_file_id: uuid.UUID | None = None,
     ) -> bool: ...
 
     def update(
@@ -191,6 +203,8 @@ class FileRepositoryProtocol(Protocol):
     def get_by_bucket(self, bucket_id: uuid.UUID) -> Sequence[File]: ...
 
     def get_in_folders(self, folder_ids: Sequence[uuid.UUID]) -> Sequence[File]: ...
+
+    def keys_in_use(self, keys: Sequence[str]) -> set[str]: ...
 
     def delete_many(self, file_ids: Sequence[uuid.UUID]) -> None: ...
 

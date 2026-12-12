@@ -3,14 +3,16 @@ import uuid
 from collections.abc import Sequence
 
 from app.models import File, FileStatus
+from app.repositories.interfaces import FileRepositoryProtocol
 from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
 
 def build_file_key(file_id: uuid.UUID) -> str:
-    """Object key of a confirmed file. Built from the id only: renaming or moving the file
-    never moves its object, and two files with the same name never collide."""
+    """Object key of a confirmed file. Built from the id: renaming or moving the file never
+    moves its object, and two files with the same name never collide. A duplicate gets the
+    key of the file it copies instead."""
     return f"files/{file_id}"
 
 
@@ -37,3 +39,14 @@ def remove_objects(storage: ObjectStorageProtocol, keys: Sequence[str]) -> None:
         logger.exception(
             "%d object(s) of deleted files could not be removed from MinIO", len(keys)
         )
+
+
+def remove_unused_objects(
+    storage: ObjectStorageProtocol,
+    files: FileRepositoryProtocol,
+    keys: Sequence[str],
+) -> None:
+    """Like remove_objects, after the rows were deleted and committed, but objects still
+    used by other files are kept: a duplicate shares the object of the file it copies."""
+    in_use = files.keys_in_use(keys)
+    remove_objects(storage, [key for key in keys if key not in in_use])
