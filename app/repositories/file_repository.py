@@ -147,6 +147,13 @@ class FileRepository:
         stmt = select(File).where(File.folder_id.in_(folder_ids))
         return self.session.scalars(stmt).all()
 
+    def keys_in_use(self, keys: Sequence[str]) -> set[str]:
+        """The object keys, out of `keys`, that some file row still points to."""
+        if not keys:
+            return set()
+        stmt = select(File.file_key).where(File.file_key.in_(keys)).distinct()
+        return set(self.session.scalars(stmt).all())
+
     def delete_many(self, file_ids: Sequence[uuid.UUID]) -> None:
         """One DELETE for all of them; their shares go too (ON DELETE CASCADE)."""
         if file_ids:
