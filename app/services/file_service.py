@@ -30,7 +30,7 @@ from app.services.exceptions import (
 from app.services.file_objects import (
     build_file_key,
     build_upload_key,
-    remove_objects,
+    remove_unused_objects,
     stored_key,
 )
 from app.storage import ObjectStorageProtocol, PresignedDownload, PresignedUpload
@@ -356,9 +356,9 @@ class FileService:
         return file
 
     def _delete(self, file: File) -> None:
-        """Remove the row, give back its space and delete the stored object. The row goes
-        first: if MinIO fails afterwards only an unused object is left behind, never a
-        listed file without content."""
+        """Remove the row, give back its space and delete the stored object, unless a
+        duplicate still uses it. The row goes first: if MinIO fails afterwards only an
+        unused object is left behind, never a listed file without content."""
         # Read before the delete: the deleted object cannot be used after the commit.
         file_id, bucket_id, size_bytes = file.id, file.bucket_id, file.size_bytes
         ready = file.status == FileStatus.READY
@@ -369,7 +369,7 @@ class FileService:
         if ready:
             self.buckets.add_used_bytes(bucket_id, -size_bytes)
         self.session.commit()
-        remove_objects(self.storage, [key])
+        remove_unused_objects(self.storage, self.files, [key])
         logger.info("File %s deleted from bucket %s", file_id, bucket_id)
 
     def _add_pending(
