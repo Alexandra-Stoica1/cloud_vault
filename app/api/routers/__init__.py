@@ -9,6 +9,7 @@ from app.api.routers import (
     files_api,
     folders_api,
     health,
+    settings_api,
     subscriptions_api,
     tiers_api,
     transactions_api,
@@ -28,5 +29,6 @@ api_router.include_router(folders_api.router)
 api_router.include_router(files_api.router)
 api_router.include_router(subscriptions_api.router)
 api_router.include_router(transactions_api.router)
+api_router.include_router(settings_api.router)
 
 __all__ = ["api_router"]
