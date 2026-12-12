@@ -62,6 +62,24 @@ class FileRepository:
         )
         return self.session.scalars(stmt).first()
 
+    def find_ready_copy(
+        self, uploader_id: uuid.UUID, content_hash: str, size_bytes: int
+    ) -> File | None:
+        """A confirmed file of the uploader with the same content (hash and size), whose
+        stored object a new upload can reuse. Originals first, then the oldest."""
+        stmt = (
+            select(File)
+            .where(
+                File.uploader_id == uploader_id,
+                File.content_hash == content_hash,
+                File.size_bytes == size_bytes,
+                File.status == FileStatus.READY,
+            )
+            .order_by(File.is_duplicate, File.created_at)
+            .limit(1)
+        )
+        return self.session.scalars(stmt).first()
+
     def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int:
         """Size of the uploads started after `since` and not confirmed yet, in the owner's
         personal buckets: space they may still take from the owner's quota."""
@@ -107,15 +125,26 @@ class FileRepository:
         return file
 
     def mark_ready(
-        self, file_id: uuid.UUID, mime_type: str | None, content_hash: str
+        self,
+        file_id: uuid.UUID,
+        mime_type: str | None,
+        content_hash: str,
+        file_key: str,
+        original_file_id: uuid.UUID | None = None,
     ) -> bool:
         """Pending -> ready in a single UPDATE. Of two confirms running at the same time
-        only one changes the row; False means the file was not pending anymore."""
+        only one changes the row; False means the file was not pending anymore. With
+        original_file_id the file is a duplicate that uses the original's file_key."""
         result = self.session.execute(
             update(File)
             .where(File.id == file_id, File.status == FileStatus.PENDING)
             .values(
-                status=FileStatus.READY, mime_type=mime_type, content_hash=content_hash
+                status=FileStatus.READY,
+                mime_type=mime_type,
+                content_hash=content_hash,
+                file_key=file_key,
+                is_duplicate=original_file_id is not None,
+                original_file_id=original_file_id,
             )
         )
         return result.rowcount == 1
