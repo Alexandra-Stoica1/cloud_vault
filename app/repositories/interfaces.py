@@ -14,6 +14,7 @@ from app.models import (
     Tier,
     Transaction,
     User,
+    UserSettings,
 )
 
 
@@ -60,6 +61,8 @@ class UserRepositoryProtocol(Protocol):
     ) -> User: ...
 
     def set_tier(self, user: User, tier: Tier) -> None: ...
+
+    def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings: ...
 
     def soft_delete(self, user: User) -> None: ...
 

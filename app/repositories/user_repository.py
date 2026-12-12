@@ -77,6 +77,14 @@ class UserRepository:
         user.tier = tier
         self.session.flush()
 
+    def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings:
+        """Every user gets a settings row when created; one is added if it is missing."""
+        if user.settings is None:
+            user.settings = UserSettings()
+        user.settings.dedup_enabled = dedup_enabled
+        self.session.flush()
+        return user.settings
+
     def soft_delete(self, user: User) -> None:
         """Mark the user as deleted. The row and everything linked to it are kept."""
         user.deleted_at = func.now()

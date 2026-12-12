@@ -7,7 +7,7 @@ from typing import NoReturn
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
-from app.models import Tier, TierType, User
+from app.models import Tier, TierType, User, UserSettings
 from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
     TierRepositoryProtocol,
@@ -157,6 +157,23 @@ class UserService:
         self.refresh_tokens.revoke_all_for_user(user.id)
         self.session.commit()
         logger.info("User %s soft-deleted by %s", user.id, acting_user_id)
+
+    def get_settings(self, user: User) -> UserSettings:
+        """The user's preferences; the defaults when the user has no settings row."""
+        return user.settings or UserSettings(dedup_enabled=False)
+
+    def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings:
+        """API: turn deduplication on or off. It applies to the uploads confirmed from
+        now on; files already uploaded stay as they are."""
+        settings = self.users.update_settings(user, dedup_enabled)
+        self.session.commit()
+        self.session.refresh(settings)
+        logger.info(
+            "Deduplication %s by user %s",
+            "enabled" if dedup_enabled else "disabled",
+            user.id,
+        )
+        return settings
 
     def _check_unique(
         self, email: str, username: str, exclude_id: uuid.UUID | None = None

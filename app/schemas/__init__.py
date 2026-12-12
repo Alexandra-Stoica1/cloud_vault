@@ -23,6 +23,7 @@ from app.schemas.file import (
     PresignedUploadResponse,
 )
 from app.schemas.folder import FolderRequest, FolderResponse
+from app.schemas.settings import UserSettingsRequest, UserSettingsResponse
 from app.schemas.subscription import (
     CurrentPlanResponse,
     SubscriptionRequest,
@@ -59,5 +60,7 @@ __all__ = [
     "TokenResponse",
     "TransactionResponse",
     "UserResponse",
+    "UserSettingsRequest",
+    "UserSettingsResponse",
     "UserViewModel",
 ]
