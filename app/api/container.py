@@ -8,6 +8,7 @@ from app.core.cache import CacheProtocol, MemoryCache
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.repositories import (
+    AuditLogRepository,
     BucketRepository,
     FileRepository,
     FolderRepository,
@@ -18,6 +19,7 @@ from app.repositories import (
     UserRepository,
 )
 from app.repositories.interfaces import (
+    AuditLogRepositoryProtocol,
     BucketRepositoryProtocol,
     FileRepositoryProtocol,
     FolderRepositoryProtocol,
@@ -100,6 +102,10 @@ def get_transaction_repository(session: DbSession) -> TransactionRepositoryProto
     return TransactionRepository(session)
 
 
+def get_audit_log_repository(session: DbSession) -> AuditLogRepositoryProtocol:
+    return AuditLogRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -117,6 +123,9 @@ SubscriptionRepositoryDep = Annotated[
 ]
 TransactionRepositoryDep = Annotated[
     TransactionRepositoryProtocol, Depends(get_transaction_repository)
+]
+AuditLogRepositoryDep = Annotated[
+    AuditLogRepositoryProtocol, Depends(get_audit_log_repository)
 ]
 
 # Services (business layer)
