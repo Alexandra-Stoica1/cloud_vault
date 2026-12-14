@@ -14,6 +14,7 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
+from app.storage import STORAGE_UNREACHABLE_ERRORS
 
 STATUS_BY_ERROR: dict[type[ServiceError], int] = {
     BusinessRuleError: status.HTTP_400_BAD_REQUEST,
@@ -47,12 +48,21 @@ async def service_error_handler(request: Request, error: ServiceError) -> JSONRe
 
 async def storage_error_handler(request: Request, error: Exception) -> JSONResponse:
     """MinIO is down or refused a request the API made: the details stay in the log."""
-    logger.error(
-        "%s %s failed in the object storage",
-        request.method,
-        request.url.path,
-        exc_info=error,
-    )
+    if isinstance(error, STORAGE_UNREACHABLE_ERRORS):
+        # MinIO is down: the cause is known, so one line instead of a traceback.
+        logger.error(
+            "%s %s failed: the object storage is not reachable (%s)",
+            request.method,
+            request.url.path,
+            error,
+        )
+    else:
+        logger.error(
+            "%s %s failed in the object storage",
+            request.method,
+            request.url.path,
+            exc_info=error,
+        )
     return JSONResponse(
         {"detail": STORAGE_UNAVAILABLE},
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
