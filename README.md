@@ -230,7 +230,7 @@ delete a file. `folder_id: null` (or no `folder_id`) means the bucket root.
 | Method | Endpoint | Body | Response |
 |--------|----------|------|----------|
 | GET | `/api/buckets/{id}/files?folder_id=` | - | `200` the ready files directly in that folder, by name; `404` without access or unknown folder |
-| POST | `/api/buckets/{id}/files/uploads` | `filename`, `size_bytes`, `content_type`, `folder_id` | `201` `file` (pending) and `upload` (`url`, `fields`, `expires_at`); `400` blocked type, size or quota; `409` name taken |
+| POST | `/api/buckets/{id}/files/uploads` | `filename`, `size_bytes`, `content_type`, `folder_id` | `201` `file` (pending) and `upload` (`url`, `fields`, `expires_at`); `400` blocked type, size or quota; `409` name taken; `503` storage unavailable |
 | POST | `/api/files/{id}/confirm` | - | `200` the ready file; `400` not uploaded, expired or refused content; `409` name taken meanwhile; `503` storage unavailable |
 | GET | `/api/files/{id}/download?inline=` | - | `200` `url`, `expires_at`, `inline`; `404` unknown or unconfirmed file |
 | PUT | `/api/files/{id}` | `filename`, `folder_id` | `200` file (renamed and/or moved), `403`, `409` name taken in the target folder |
