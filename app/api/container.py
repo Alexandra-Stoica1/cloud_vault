@@ -36,6 +36,7 @@ from app.services import (
     SubscriptionService,
     TierService,
     TransactionService,
+    UploadService,
     UserService,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
@@ -210,6 +211,32 @@ def get_file_service(
 
 
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
+
+
+def get_upload_service(
+    session: DbSession,
+    files: FileRepositoryDep,
+    buckets: BucketRepositoryDep,
+    folders: FolderRepositoryDep,
+    users: UserRepositoryDep,
+    bucket_service: BucketServiceDep,
+    quota: QuotaServiceDep,
+    storage: ObjectStorageDep,
+) -> UploadService:
+    return UploadService(
+        session,
+        files,
+        buckets,
+        folders,
+        users,
+        bucket_service,
+        quota,
+        storage,
+        max_upload_bytes=get_settings().max_upload_bytes,
+    )
+
+
+UploadServiceDep = Annotated[UploadService, Depends(get_upload_service)]
 
 
 def get_tier_service(

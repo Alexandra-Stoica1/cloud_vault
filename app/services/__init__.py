@@ -14,6 +14,7 @@ from app.services.quota_service import QuotaService
 from app.services.subscription_service import CurrentPlan, SubscriptionService
 from app.services.tier_service import TierService
 from app.services.transaction_service import TransactionService
+from app.services.upload_service import StartedUpload, UploadService
 from app.services.user_service import UserService
 
 __all__ = [
@@ -29,9 +30,11 @@ __all__ = [
     "PermissionDeniedError",
     "QuotaService",
     "ServiceError",
+    "StartedUpload",
     "SubscriptionService",
     "TierService",
     "TokenPair",
     "TransactionService",
+    "UploadService",
     "UserService",
 ]
