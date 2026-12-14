@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from app.models import File, FileStatus
 from app.repositories.interfaces import FileRepositoryProtocol
-from app.storage import ObjectStorageProtocol
+from app.storage import STORAGE_UNREACHABLE_ERRORS, ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +35,20 @@ def remove_objects(storage: ObjectStorageProtocol, keys: Sequence[str]) -> None:
         return
     try:
         storage.delete_many(keys)
+    except STORAGE_UNREACHABLE_ERRORS as error:
+        # Expected while MinIO is down: one line, no traceback. Objects under uploads/
+        # are removed later by the MinIO lifecycle rule; the others stay until removed.
+        logger.warning(
+            "MinIO is not reachable, %d object(s) of deleted files were left: %s (%s)",
+            len(keys),
+            ", ".join(keys),
+            error,
+        )
     except Exception:
         logger.exception(
-            "%d object(s) of deleted files could not be removed from MinIO", len(keys)
+            "%d object(s) of deleted files could not be removed from MinIO: %s",
+            len(keys),
+            ", ".join(keys),
         )
 
 

@@ -6,10 +6,20 @@ from urllib.parse import quote
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, HTTPClientError
+from botocore.exceptions import ConnectionError as BotoConnectionError
 
 from app.core.config import Settings
 from app.storage.types import ObjectInfo, PresignedDownload, PresignedUpload
+
+# MinIO could not be reached: refused or timed-out connection, or one closed mid-request.
+STORAGE_UNREACHABLE_ERRORS = (BotoConnectionError, HTTPClientError)
+
+# Without these, an unreachable host holds the request for a minute per attempt, and
+# boto3 makes up to five attempts.
+CONNECT_TIMEOUT_SECONDS = 3
+READ_TIMEOUT_SECONDS = 30
+MAX_ATTEMPTS = 2
 
 
 class S3ObjectStorage:
@@ -26,6 +36,9 @@ class S3ObjectStorage:
         self._download_expires = settings.download_url_expires_seconds
         self._internal = _create_client(settings, str(settings.s3_internal_endpoint))
         self._public = _create_client(settings, str(settings.s3_public_endpoint))
+
+    def check_available(self) -> None:
+        self._internal.head_bucket(Bucket=self._bucket)
 
     def presign_upload(
         self, key: str, *, size_bytes: int, content_type: str
@@ -138,5 +151,8 @@ def _create_client(settings: Settings, endpoint: str):
             # Only add checksums when S3 requires them; MinIO may not know the newer ones.
             request_checksum_calculation="when_required",
             response_checksum_validation="when_required",
+            connect_timeout=CONNECT_TIMEOUT_SECONDS,
+            read_timeout=READ_TIMEOUT_SECONDS,
+            retries={"mode": "standard", "max_attempts": MAX_ATTEMPTS},
         ),
     )

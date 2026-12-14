@@ -159,6 +159,10 @@ class FileService:
         bucket = self.bucket_service.get_accessible(bucket_id, user.id)
         self._check_new_file(bucket, user, filename, size_bytes, folder_id)
 
+        # Signing works without MinIO, so check it first: when it is down the browser
+        # could not upload anyway, and the pending file would keep its space for a day.
+        self.storage.check_available()
+
         file_id = uuid.uuid4()
         content_type = content_type or DEFAULT_CONTENT_TYPE
         # Signing is done locally, before the row is saved: if it fails nothing is stored.
