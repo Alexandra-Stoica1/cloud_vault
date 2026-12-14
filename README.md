@@ -30,7 +30,9 @@ cloud_vault/
 │   ├── repositories/     data access: database queries only
 │   │   └── interfaces/   one interface (Protocol) per repository, plus UnitOfWork
 │   ├── services/         business logic: rules, quotas, uploads; owns commit / rollback
+│   │   └── consumers/    consumers of the events: what happens after a change, one job each
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
+│   ├── events/           event bus: interfaces, the in-process publisher, the event classes
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -316,7 +318,8 @@ UUID; `type` (`free`, `standard`, ...) is its unique code.
 | DELETE | `/api/tiers/{id}` | - | `204`, `409` while users, subscriptions or payments use it |
 
 The `free` tier is what new users get, so it can be edited but not renamed or deleted (`400`).
-The plans are kept in a cache; see [Cache](#cache).
+The plans are kept in a cache, and every change is written to the audit log; see [Cache](#cache)
+and [Events](#events).
 
 ## Subscriptions and transactions API
 
@@ -452,8 +455,9 @@ cache.
   session.
 - **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
   database and cached. Hits and misses are logged at `DEBUG`.
-- **Invalidation:** every create, update or delete of a plan removes all keys starting with
-  `tiers:`, so the next read sees the change.
+- **Invalidation:** every create, update or delete of a plan publishes an event, and
+  `TierCacheConsumer` removes all keys starting with `tiers:`, so the next read sees the change
+  (see [Events](#events)).
 - **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
   the number of entries (1024 by default).
 - **Limits:** the cache lives in the process memory. A restart empties it, and several uvicorn
@@ -462,3 +466,30 @@ cache.
 
 The bucket and upload limits of a user are read from the database, not from this cache, so a
 changed limit applies immediately.
+
+## Events
+
+When a change is followed by several independent actions, the service publishes an event
+(in-process publish/subscribe). The service does not know who reacts to it.
+
+- **Where:** `app/events/` (`interfaces.py` with the protocols, `publisher.py` with the in-process
+  `EventPublisher`). `EventPublisher.publish(event)` asks `ConsumerService` for the consumers of
+  the event type and runs them one after the other, lowest `execution_priority` first.
+- **In process:** the consumers are kept in a list and called directly, in the request that made
+  the change; no message broker is involved. An event is therefore lost if the process stops
+  while it is handled, and it only reaches the consumers of this process.
+- **Events** are facts, named in the past tense, and are published after the change was
+  committed. They carry only what the consumers need.
+- **Consumers** (`app/services/consumers/`) have one job each. A consumer that fails is logged
+  (`ERROR`, with the traceback) and the others still run; the change itself stays saved.
+- **Registration:** `get_consumer_service` in `app/api/container.py` lists the consumers of each
+  event. They are created for every request, so they share its database session.
+
+| Event | Published by | Consumers, in order |
+|-------|--------------|---------------------|
+| `TierCreated`, `TierUpdated`, `TierDeleted` | `TierService` (`POST`, `PUT`, `DELETE /api/tiers`) | 1. `TierCacheConsumer`: clears the cached plans<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
+
+`TierUpdated` is published only when a value changed. It carries the changed fields with their old
+and new values (`changes`) and the admin who made the change (`changed_by`). The audit entry has
+`action_type` `tier.created`, `tier.updated` or `tier.deleted`, `resource_type` `tier`, and the
+type and the changes in `metadata`.
