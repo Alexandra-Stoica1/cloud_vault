@@ -27,7 +27,8 @@ cloud_vault/
 │   ├── core/             settings (pydantic-settings) and security helpers
 │   ├── db/               engine, session factory, get_db dependency
 │   ├── models/           SQLAlchemy models: one file per table, plus base.py
-│   ├── repositories/     data access: database queries only, interfaces.py holds their interfaces (Protocol)
+│   ├── repositories/     data access: database queries only
+│   │   └── interfaces/   one interface (Protocol) per repository, plus UnitOfWork
 │   ├── services/         business logic: rules, quotas, uploads; owns commit / rollback
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
 │   ├── schemas/          Pydantic request / response models
@@ -49,6 +50,26 @@ How a request flows through the layers: **router → service → repository → 
 Routers receive their services, and services their repositories, through dependency injection;
 see [docs/dependency-injection.md](docs/dependency-injection.md), which also compares the Singleton,
 Scoped and Transient lifetimes.
+
+The services, in `app/services/`:
+
+| Service | Responsibility |
+|---------|----------------|
+| `AuthService` | sign-in, tokens, sign-out; ends an expired plan at sign-in and token refresh |
+| `UserService` | users and their settings (deduplication); soft delete |
+| `TierService` | plans (tiers), cached in memory |
+| `SubscriptionService` | the current plan, buying or changing a plan, expired subscriptions |
+| `TransactionService` | the payment history |
+| `QuotaService` | the storage used and the plan limits: checks an upload, a new shared bucket and a plan change |
+| `BucketService` | buckets and who can access them |
+| `FolderService` | folder trees: create, rename, move, delete with their files |
+| `UploadService` | uploads: the checks at start, the presigned form, the content checks and deduplication on confirm |
+| `FileService` | confirmed files: list, download links, rename, move, delete |
+
+`file_rules.py` holds the file name and folder checks shared by `UploadService` and
+`FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
+Services may use other services, also through the container: `UploadService` gets
+`BucketService` (access to the bucket) and `QuotaService` (the storage limit).
 
 ## Getting started
 
@@ -293,7 +314,7 @@ All endpoints need `Authorization: Bearer <access_token>` and work on the signed
 | POST | `/api/subscriptions` | `tier_id` | `200` the new current plan; `400` the user does not fit the plan, `404` unknown plan, `409` already on this plan |
 | GET | `/api/transactions` | - | `200` the user's payments, newest first: `amount`, `currency`, `tier`, `tier_id`, `status`, `created_at` |
 
-Changing the plan (`SubscriptionService.change_plan`):
+Changing the plan (`SubscriptionService.change_plan`, with the limits checked by `QuotaService`):
 
 - **Paid plan:** bought at once. A `confirmed` transaction is recorded at the plan price in RON
   (the payment is simulated; there is no payment provider yet) and a 30-day subscription starts.
