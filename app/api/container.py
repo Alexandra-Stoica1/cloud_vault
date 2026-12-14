@@ -194,20 +194,10 @@ def get_file_service(
     files: FileRepositoryDep,
     buckets: BucketRepositoryDep,
     folders: FolderRepositoryDep,
-    users: UserRepositoryDep,
     bucket_service: BucketServiceDep,
     storage: ObjectStorageDep,
 ) -> FileService:
-    return FileService(
-        session,
-        files,
-        buckets,
-        folders,
-        users,
-        bucket_service,
-        storage,
-        max_upload_bytes=get_settings().max_upload_bytes,
-    )
+    return FileService(session, files, buckets, folders, bucket_service, storage)
 
 
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
