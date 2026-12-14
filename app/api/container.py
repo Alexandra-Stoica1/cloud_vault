@@ -136,10 +136,10 @@ def get_subscription_service(
     transactions: TransactionRepositoryDep,
     tiers: TierRepositoryDep,
     users: UserRepositoryDep,
-    buckets: BucketRepositoryDep,
+    quota: QuotaServiceDep,
 ) -> SubscriptionService:
     return SubscriptionService(
-        session, subscriptions, transactions, tiers, users, buckets
+        session, subscriptions, transactions, tiers, users, quota
     )
 
 
@@ -178,9 +178,10 @@ def get_bucket_service(
     buckets: BucketRepositoryDep,
     users: UserRepositoryDep,
     files: FileRepositoryDep,
+    quota: QuotaServiceDep,
     storage: ObjectStorageDep,
 ) -> BucketService:
-    return BucketService(session, buckets, users, files, storage)
+    return BucketService(session, buckets, users, files, quota, storage)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
