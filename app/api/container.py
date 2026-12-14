@@ -32,6 +32,7 @@ from app.services import (
     BucketService,
     FileService,
     FolderService,
+    QuotaService,
     SubscriptionService,
     TierService,
     TransactionService,
@@ -118,6 +119,15 @@ TransactionRepositoryDep = Annotated[
 ]
 
 # Services (business layer)
+
+
+def get_quota_service(
+    buckets: BucketRepositoryDep, files: FileRepositoryDep
+) -> QuotaService:
+    return QuotaService(buckets, files)
+
+
+QuotaServiceDep = Annotated[QuotaService, Depends(get_quota_service)]
 
 
 def get_subscription_service(
