@@ -7,6 +7,15 @@ from sqlalchemy.orm import Session
 from app.core.cache import CacheProtocol, MemoryCache
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.events import (
+    ConsumerService,
+    ConsumerServiceProtocol,
+    EventPublisher,
+    EventPublisherProtocol,
+    TierCreated,
+    TierDeleted,
+    TierUpdated,
+)
 from app.repositories import (
     AuditLogRepository,
     BucketRepository,
@@ -41,6 +50,7 @@ from app.services import (
     UploadService,
     UserService,
 )
+from app.services.consumers import TierAuditConsumer, TierCacheConsumer
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
@@ -127,6 +137,36 @@ TransactionRepositoryDep = Annotated[
 AuditLogRepositoryDep = Annotated[
     AuditLogRepositoryProtocol, Depends(get_audit_log_repository)
 ]
+
+
+# Events: which consumers handle each event. Created for every request, like the
+# services, so the consumers share the request's session.
+
+
+def get_consumer_service(
+    session: DbSession, cache: CacheDep, audit_logs: AuditLogRepositoryDep
+) -> ConsumerServiceProtocol:
+    tier_consumers = [
+        TierCacheConsumer(cache),
+        TierAuditConsumer(session, audit_logs),
+    ]
+    return ConsumerService(
+        {
+            TierCreated: tier_consumers,
+            TierUpdated: tier_consumers,
+            TierDeleted: tier_consumers,
+        }
+    )
+
+
+ConsumerServiceDep = Annotated[ConsumerServiceProtocol, Depends(get_consumer_service)]
+
+
+def get_event_publisher(consumers: ConsumerServiceDep) -> EventPublisherProtocol:
+    return EventPublisher(consumers)
+
+
+EventPublisherDep = Annotated[EventPublisherProtocol, Depends(get_event_publisher)]
 
 # Services (business layer)
 
@@ -239,9 +279,12 @@ UploadServiceDep = Annotated[UploadService, Depends(get_upload_service)]
 
 
 def get_tier_service(
-    session: DbSession, tiers: TierRepositoryDep, cache: CacheDep
+    session: DbSession,
+    tiers: TierRepositoryDep,
+    cache: CacheDep,
+    events: EventPublisherDep,
 ) -> TierService:
-    return TierService(session, tiers, cache)
+    return TierService(session, tiers, cache, events)
 
 
 TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
