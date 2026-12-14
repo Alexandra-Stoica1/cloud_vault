@@ -1,23 +1,22 @@
 # CloudVault
 
 CloudVault is a cloud file-storage web application. Users keep their files in **buckets**
-(personal or shared with other users), organise them in **folders**, and share single files
-through public links.
+(personal or shared with other users) and organise them in **folders**.
 
 Main features:
 
 - **Tiers** (`free`, `standard`, `premium`) with a storage quota, a maximum file size and a
   maximum number of shared buckets; paid tiers are bought through 30-day subscriptions, and
   every payment is kept as a transaction.
-- **Personal and shared buckets**: personal buckets count toward the owner's quota, shared
-  buckets have members (`owner` / `member`) invited by e-mail.
-- **Folders and files**: folder trees inside a bucket. File contents live in object storage
-  (MinIO, S3-compatible); the database keeps only the metadata.
+- **Personal and shared buckets**: personal buckets count toward the owner's quota; shared
+  buckets do not, and the plan limits how many of them a user can own.
+- **Folders and files**: folder trees inside a bucket. Files are uploaded by the browser straight
+  to object storage (MinIO, S3-compatible) through presigned URLs and checked before they become
+  available; the database keeps only the metadata.
 - **Deduplication**: when a user turns it on, an upload with the same SHA-256 as one of their
   files is marked as a duplicate and reuses the stored object instead of a second copy.
-- **Public share links** with optional expiry and an access counter.
-- **Points system**: users earn points (uploads, login streaks, referrals, ...) and spend them on rewards.
-- **Referrals, notifications and audit logs.**
+- **Admin pages** for users, buckets and files, with soft delete for users.
+- **In-memory cache** for the plans, and **logs** to a file, the console and Slack.
 
 ## Project structure
 
@@ -29,7 +28,8 @@ cloud_vault/
 │   ├── db/               engine, session factory, get_db dependency
 │   ├── models/           SQLAlchemy models: one file per table, plus base.py
 │   ├── repositories/     data access: database queries only, interfaces.py holds their interfaces (Protocol)
-│   ├── services/         business logic: rules, quotas, points; owns commit / rollback
+│   ├── services/         business logic: rules, quotas, uploads; owns commit / rollback
+│   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -37,6 +37,9 @@ cloud_vault/
 │   │   └── routers/      one router per resource, all collected into api_router
 │   └── views/            Jinja2 templates
 ├── migrations/           Alembic environment and versions
+├── docker/               MinIO set-up script (bucket, API user, lifecycle rule)
+├── docs/                 dependency injection, deployment, Postman collection
+├── docker-compose.yml    MinIO
 ├── alembic.ini
 ├── requirements.txt
 └── .env.example
@@ -213,11 +216,57 @@ change or delete a folder. `parent_id: null` means the bucket root.
 | GET | `/api/buckets/{id}/folders` | - | `200` all folders of the bucket (flat list, build the tree with `parent_id`), `404` without access |
 | POST | `/api/buckets/{id}/folders` | `name`, `parent_id` | `201` folder, `404` unknown parent, `409` name taken on that level |
 | PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `409` name taken |
-| DELETE | `/api/folders/{id}` | - | `204`, `403`; also deletes the subfolders |
+| DELETE | `/api/folders/{id}` | - | `204`, `403`; also deletes the subfolders and the files in them |
 
 Folder names are unique on each level, cannot be `.` or `..` and cannot contain `/` or `\`.
+A folder that holds files of other users can be deleted only by the bucket owner.
 
-## Tiers API and cache
+## Files API
+
+All endpoints need `Authorization: Bearer <access_token>`. The owner and the members of a bucket
+can list, upload and download its files; only the bucket owner or the uploader can rename, move or
+delete a file. `folder_id: null` (or no `folder_id`) means the bucket root.
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/buckets/{id}/files?folder_id=` | - | `200` the ready files directly in that folder, by name; `404` without access or unknown folder |
+| POST | `/api/buckets/{id}/files/uploads` | `filename`, `size_bytes`, `content_type`, `folder_id` | `201` `file` (pending) and `upload` (`url`, `fields`, `expires_at`); `400` blocked type, size or quota; `409` name taken |
+| POST | `/api/files/{id}/confirm` | - | `200` the ready file; `400` not uploaded, expired or refused content; `409` name taken meanwhile; `503` storage unavailable |
+| GET | `/api/files/{id}/download?inline=` | - | `200` `url`, `expires_at`, `inline`; `404` unknown or unconfirmed file |
+| PUT | `/api/files/{id}` | `filename`, `folder_id` | `200` file (renamed and/or moved), `403`, `409` name taken in the target folder |
+| DELETE | `/api/files/{id}` | - | `204`, `403`; also cancels an upload in progress |
+
+An upload has three steps, so the file never passes through the API:
+
+1. **Start:** `POST /api/buckets/{id}/files/uploads`. The API checks the name, the blocked types,
+   the size and the quota, saves the file as `pending` and returns a presigned POST to
+   `uploads/<file id>`, valid for `UPLOAD_URL_EXPIRES_SECONDS` (900 by default).
+2. **Upload:** the client POSTs every field of `upload.fields`, then the file last as `file`, to
+   `upload.url` (multipart/form-data). MinIO answers `204` and accepts only the announced size.
+3. **Confirm:** `POST /api/files/{id}/confirm`. The API checks the size again, detects the real
+   type from the content, computes the SHA-256, copies the object to `files/<file id>` (or reuses
+   the object of an identical file, see [deduplication](#settings-api-and-deduplication)) and marks
+   the file `ready`. Only now it is listed, can be downloaded and counts toward the quota.
+
+Rules:
+
+- **Names** follow the folder rules and are unique among the ready files of a folder. An upload in
+  progress does not reserve its name, so it is checked again on confirm.
+- **Blocked types:** executables and scripts (`.exe`, `.dll`, `.bat`, `.ps1`, `.jar`, ...), by
+  extension at the start and by content on confirm. A refused upload is removed.
+- **Size:** at most the plan's maximum file size and `MAX_UPLOAD_BYTES` (100 MB by default).
+- **Quota:** only personal buckets count. Uploads not confirmed yet keep their space for a day, so
+  parallel uploads cannot exceed the quota together.
+- **Expiry:** an upload not confirmed within a day can no longer be confirmed, and the MinIO
+  lifecycle rule deletes its object.
+- **Download:** a presigned link valid for `DOWNLOAD_URL_EXPIRES_SECONDS` (300 by default) that
+  downloads the file under its name. With `inline=true`, images, PDFs, video and audio open in the
+  browser with the detected type; any other type is still downloaded (`inline: false`).
+- **Storage:** the object key is built from the file id, so renaming or moving a file never
+  touches MinIO. Deleting a file, a folder or a bucket removes the rows first, then the objects
+  that no other file uses.
+
+## Tiers API
 
 All endpoints need `Authorization: Bearer <access_token>`. Reading is open to every signed-in user;
 creating, updating and deleting need an administrator (`403` otherwise). A tier is addressed by its
@@ -232,23 +281,7 @@ UUID; `type` (`free`, `standard`, ...) is its unique code.
 | DELETE | `/api/tiers/{id}` | - | `204`, `409` while users, subscriptions or payments use it |
 
 The `free` tier is what new users get, so it can be edited but not renamed or deleted (`400`).
-
-The plans are read often and change rarely, so `TierService` keeps them in an in-memory cache
-(`app/core/cache.py`, built on `cachetools.TTLCache`):
-
-- a read returns the cached copy when there is one, otherwise it loads the plans from the database
-  and caches them;
-- every create, update or delete removes the cached plans (keys starting with `tiers:`), so the
-  next read sees the change;
-- entries also expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits the
-  number of entries (1024 by default);
-- the cache is registered as a singleton in the container (one instance for the whole application)
-  and keeps immutable copies (`TierResponse`), never SQLAlchemy objects;
-- it lives in the process memory: a restart empties it, and several uvicorn workers would each
-  have their own copy.
-
-The bucket and upload limits are read from the database, not from this cache, so a changed limit
-applies immediately.
+The plans are kept in a cache; see [Cache](#cache).
 
 ## Subscriptions and transactions API
 
@@ -330,7 +363,7 @@ on:
 For data-only migrations (seed data), create an empty revision and write the inserts yourself:
 
 ```bash
-alembic revision -m "seed bonus rules"
+alembic revision -m "seed demo buckets"
 ```
 
 ## Logs
@@ -367,3 +400,30 @@ Passwords, tokens and e-mail addresses are never logged, only ids.
    ```bash
    python -c "import logging; from app.core.config import get_settings; from app.core.logging import setup_logging; setup_logging(get_settings()); logging.getLogger('test').error('Slack test')"
    ```
+
+## Cache
+
+The plans (tiers) are read often and change rarely, so `TierService` keeps them in an in-memory
+cache.
+
+- **Where:** `app/core/cache.py`. `MemoryCache` is built on `cachetools.TTLCache`, behind a lock so
+  parallel requests can use it. Services depend on `CacheProtocol` only, so another cache (e.g.
+  Redis) could replace it without changing them.
+- **Lifetime:** the cache is a singleton in the container (`get_cache` in `app/api/container.py`):
+  one instance for the whole application, unlike the repositories and services, which are created
+  for every request.
+- **What is cached:** the list of plans (`tiers:all`) and each plan by id (`tiers:<id>`). The cache
+  keeps immutable copies (`TierResponse`), never SQLAlchemy objects, which belong to one request's
+  session.
+- **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
+  database and cached. Hits and misses are logged at `DEBUG`.
+- **Invalidation:** every create, update or delete of a plan removes all keys starting with
+  `tiers:`, so the next read sees the change.
+- **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
+  the number of entries (1024 by default).
+- **Limits:** the cache lives in the process memory. A restart empties it, and several uvicorn
+  workers would each have their own copy, so a change made through one worker reaches the others
+  only when their entries expire.
+
+The bucket and upload limits of a user are read from the database, not from this cache, so a
+changed limit applies immediately.
