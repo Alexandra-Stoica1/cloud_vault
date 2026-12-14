@@ -40,7 +40,7 @@ cloud_vault/
 ├── migrations/           Alembic environment and versions
 ├── docker/               MinIO set-up script (bucket, API user, lifecycle rule)
 ├── docs/                 dependency injection, deployment, Postman collection
-├── docker-compose.yml    MinIO
+├── docker-compose.yml    MinIO, RabbitMQ, Mailpit
 ├── alembic.ini
 ├── requirements.txt
 └── .env.example
@@ -77,7 +77,7 @@ Services may use other services, also through the container: `UploadService` get
 
 - Python 3.12 or newer
 - PostgreSQL 15 or newer, running locally
-- Docker (Docker Desktop or Rancher Desktop), for the MinIO object storage
+- Docker (Docker Desktop or Rancher Desktop), for MinIO, RabbitMQ and Mailpit
 
 ### 2. Virtual environment and dependencies
 
@@ -151,7 +151,21 @@ MinIO no longer publishes community images, so the compose file uses Chainguard'
 from source and pinned by digest (the comments in `docker-compose.yml` show how to update them).
 The data is kept in the `minio-data` volume; `docker compose down -v` deletes it.
 
-### 6. Run the application
+### 6. Message broker and e-mails (RabbitMQ, Mailpit)
+
+`docker compose up -d` also starts RabbitMQ and Mailpit. Set `RABBITMQ_DEFAULT_USER`,
+`RABBITMQ_DEFAULT_PASS` and `RABBITMQ_URL` in `.env`; the container creates that user on its first
+start. Mailpit catches the e-mails the worker sends, so nothing leaves this machine.
+
+| URL | Description |
+|-----|-------------|
+| amqp://localhost:5672 | RabbitMQ, used by the API and the worker |
+| http://localhost:15672 | RabbitMQ management (sign in with `RABBITMQ_DEFAULT_USER`) |
+| http://localhost:8025 | Mailpit: the e-mails sent by the worker |
+
+The RabbitMQ data is kept in the `rabbitmq-data` volume.
+
+### 7. Run the application
 
 ```bash
 uvicorn app.main:app --reload
