@@ -6,6 +6,10 @@ from app.storage.types import ObjectInfo, PresignedDownload, PresignedUpload
 
 @runtime_checkable
 class ObjectStorageProtocol(Protocol):
+    def check_available(self) -> None:
+        """Raises when the storage cannot be reached or its bucket is missing."""
+        ...
+
     def presign_upload(
         self, key: str, *, size_bytes: int, content_type: str
     ) -> PresignedUpload:
