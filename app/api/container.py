@@ -32,9 +32,11 @@ from app.services import (
     BucketService,
     FileService,
     FolderService,
+    QuotaService,
     SubscriptionService,
     TierService,
     TransactionService,
+    UploadService,
     UserService,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
@@ -120,16 +122,25 @@ TransactionRepositoryDep = Annotated[
 # Services (business layer)
 
 
+def get_quota_service(
+    buckets: BucketRepositoryDep, files: FileRepositoryDep
+) -> QuotaService:
+    return QuotaService(buckets, files)
+
+
+QuotaServiceDep = Annotated[QuotaService, Depends(get_quota_service)]
+
+
 def get_subscription_service(
     session: DbSession,
     subscriptions: SubscriptionRepositoryDep,
     transactions: TransactionRepositoryDep,
     tiers: TierRepositoryDep,
     users: UserRepositoryDep,
-    buckets: BucketRepositoryDep,
+    quota: QuotaServiceDep,
 ) -> SubscriptionService:
     return SubscriptionService(
-        session, subscriptions, transactions, tiers, users, buckets
+        session, subscriptions, transactions, tiers, users, quota
     )
 
 
@@ -168,9 +179,10 @@ def get_bucket_service(
     buckets: BucketRepositoryDep,
     users: UserRepositoryDep,
     files: FileRepositoryDep,
+    quota: QuotaServiceDep,
     storage: ObjectStorageDep,
 ) -> BucketService:
-    return BucketService(session, buckets, users, files, storage)
+    return BucketService(session, buckets, users, files, quota, storage)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -182,23 +194,39 @@ def get_file_service(
     files: FileRepositoryDep,
     buckets: BucketRepositoryDep,
     folders: FolderRepositoryDep,
-    users: UserRepositoryDep,
     bucket_service: BucketServiceDep,
     storage: ObjectStorageDep,
 ) -> FileService:
-    return FileService(
+    return FileService(session, files, buckets, folders, bucket_service, storage)
+
+
+FileServiceDep = Annotated[FileService, Depends(get_file_service)]
+
+
+def get_upload_service(
+    session: DbSession,
+    files: FileRepositoryDep,
+    buckets: BucketRepositoryDep,
+    folders: FolderRepositoryDep,
+    users: UserRepositoryDep,
+    bucket_service: BucketServiceDep,
+    quota: QuotaServiceDep,
+    storage: ObjectStorageDep,
+) -> UploadService:
+    return UploadService(
         session,
         files,
         buckets,
         folders,
         users,
         bucket_service,
+        quota,
         storage,
         max_upload_bytes=get_settings().max_upload_bytes,
     )
 
 
-FileServiceDep = Annotated[FileService, Depends(get_file_service)]
+UploadServiceDep = Annotated[UploadService, Depends(get_upload_service)]
 
 
 def get_tier_service(

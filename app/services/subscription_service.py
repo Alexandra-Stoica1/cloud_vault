@@ -5,17 +5,16 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 
-from app.core.formatting import format_size
 from app.models import Subscription, Tier, TierType, TransactionStatus, User
 from app.repositories.interfaces import (
-    BucketRepositoryProtocol,
     SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
     TransactionRepositoryProtocol,
     UnitOfWork,
     UserRepositoryProtocol,
 )
-from app.services.exceptions import BusinessRuleError, ConflictError, NotFoundError
+from app.services.exceptions import ConflictError, NotFoundError
+from app.services.quota_service import QuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -42,22 +41,22 @@ class SubscriptionService:
         transactions: TransactionRepositoryProtocol,
         tiers: TierRepositoryProtocol,
         users: UserRepositoryProtocol,
-        buckets: BucketRepositoryProtocol,
+        quota: QuotaService,
     ) -> None:
         self.session = session
         self.subscriptions = subscriptions
         self.transactions = transactions
         self.tiers = tiers
         self.users = users
-        self.buckets = buckets
+        self.quota = quota
 
     def get_current(self, user: User) -> CurrentPlan:
         """The user's plan, its active subscription and how much of the plan is used."""
         return CurrentPlan(
             tier=user.tier,
             subscription=self.subscriptions.get_active(user.id),
-            used_bytes=self.buckets.used_bytes_by_owner(user.id),
-            shared_buckets=self.buckets.count_shared_by_owner(user.id),
+            used_bytes=self.quota.used_bytes(user.id),
+            shared_buckets=self.quota.shared_buckets(user.id),
         )
 
     def change_plan(self, user: User, tier_id: uuid.UUID) -> CurrentPlan:
@@ -70,7 +69,7 @@ class SubscriptionService:
             raise NotFoundError(TIER_NOT_FOUND)
         if tier.id == user.tier_id:
             raise ConflictError(SAME_PLAN)
-        self._check_fits(user, tier)
+        self.quota.check_plan_fits(user, tier)
 
         old_tier = user.tier.type
         try:
@@ -97,7 +96,7 @@ class SubscriptionService:
         30-day subscription like a bought one, so users.tier_id and the subscriptions
         always agree; the free plan ends the active subscription. The same limits apply.
         The caller commits."""
-        self._check_fits(user, tier)
+        self.quota.check_plan_fits(user, tier)
         self._switch(user, tier)
         logger.info("User %s put on the %s plan by an admin", user.id, tier.type)
 
@@ -130,25 +129,6 @@ class SubscriptionService:
                 expires_at=datetime.now(UTC) + timedelta(days=SUBSCRIPTION_DAYS),
             )
         self.users.set_tier(user, tier)
-
-    def _check_fits(self, user: User, tier: Tier) -> None:
-        """A smaller plan must still hold what the user already has."""
-        used = self.buckets.used_bytes_by_owner(user.id)
-        limit = tier.storage_limit_bytes
-        if used > limit:
-            # The difference is shown too: rounded sizes alone can look equal.
-            raise BusinessRuleError(
-                f"You use {format_size(used)}, which is {format_size(used - limit)} "
-                f"more than the {format_size(limit)} of the '{tier.type}' plan. "
-                "Delete some files first."
-            )
-        if tier.max_shared_buckets is not None:
-            shared = self.buckets.count_shared_by_owner(user.id)
-            if shared > tier.max_shared_buckets:
-                raise BusinessRuleError(
-                    f"You own {shared} shared bucket(s); the '{tier.type}' plan allows "
-                    f"{tier.max_shared_buckets}. Delete some of them first."
-                )
 
     def _free_tier(self) -> Tier:
         tier = self.tiers.get_by_type(TierType.FREE)

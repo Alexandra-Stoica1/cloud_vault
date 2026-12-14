@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
-from app.api.container import BucketServiceDep, FileServiceDep, UserServiceDep
+from app.api.container import (
+    BucketServiceDep,
+    FileServiceDep,
+    UploadServiceDep,
+    UserServiceDep,
+)
 from app.api.deps import get_current_admin, templates
 from app.schemas import FileUpdateRequest, FileUploadRequest, FileViewModel
 from app.services import BucketService, FileService, ServiceError, UserService
@@ -77,6 +82,7 @@ def create(
 def create_post(
     request: Request,
     files: FileServiceDep,
+    uploads: UploadServiceDep,
     buckets: BucketServiceDep,
     users: UserServiceDep,
     # Parameters without a default must come first.
@@ -116,7 +122,7 @@ def create_post(
         return form_error(error.errors()[0]["msg"].removeprefix("Value error, "))
 
     try:
-        file = files.create(
+        file = uploads.upload_for_user(
             bucket_id=bucket_id,
             uploader_id=uploader_id,
             filename=checked.filename,

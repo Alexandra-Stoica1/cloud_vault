@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, status
 
-from app.api.container import FileServiceDep
+from app.api.container import FileServiceDep, UploadServiceDep
 from app.api.deps import CurrentUser
 from app.schemas import (
     FileResponse,
@@ -41,7 +41,7 @@ def get_files(
 def start_upload(
     bucket_id: uuid.UUID,
     body: FileUploadRequest,
-    files: FileServiceDep,
+    uploads: UploadServiceDep,
     user: CurrentUser,
 ):
     """Step 1 of an upload. The file is saved as pending; the browser then POSTs
@@ -49,7 +49,7 @@ def start_upload(
     400 for a blocked type, a size over the limit or the quota, or a folder of another
     bucket; 404 for an inaccessible bucket or an unknown folder; 409 if the name is taken.
     """
-    started = files.start_upload(
+    started = uploads.start_upload(
         bucket_id,
         user,
         filename=body.filename,
@@ -64,7 +64,7 @@ def start_upload(
 
 
 @router.post("/files/{file_id}/confirm", response_model=FileResponse)
-def confirm_upload(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser):
+def confirm_upload(file_id: uuid.UUID, uploads: UploadServiceDep, user: CurrentUser):
     """Last step of an upload, after the file was uploaded to MinIO: the file becomes
     ready. Calling it again for a ready file returns the file unchanged.
     400 if the file was not uploaded yet, the upload expired, or the content breaks a
@@ -72,7 +72,7 @@ def confirm_upload(file_id: uuid.UUID, files: FileServiceDep, user: CurrentUser)
     not exist or the user did not upload it; 409 if the name was taken in the meantime;
     503 if the file storage is not available.
     """
-    return FileResponse.model_validate(files.confirm_upload(file_id, user.id))
+    return FileResponse.model_validate(uploads.confirm_upload(file_id, user.id))
 
 
 @router.get("/files/{file_id}/download", response_model=PresignedDownloadResponse)

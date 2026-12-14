@@ -13,12 +13,12 @@ from app.repositories.interfaces import (
     UserRepositoryProtocol,
 )
 from app.services.exceptions import (
-    BusinessRuleError,
     ConflictError,
     NotFoundError,
     PermissionDeniedError,
 )
 from app.services.file_objects import remove_unused_objects, stored_key
+from app.services.quota_service import QuotaService
 from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ class BucketService:
         buckets: BucketRepositoryProtocol,
         users: UserRepositoryProtocol,
         files: FileRepositoryProtocol,
+        quota: QuotaService,
         storage: ObjectStorageProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
@@ -40,6 +41,7 @@ class BucketService:
         self.buckets = buckets
         self.users = users
         self.files = files
+        self.quota = quota
         self.storage = storage
 
     def list_all(self) -> Sequence[Bucket]:
@@ -74,9 +76,7 @@ class BucketService:
         if self.buckets.get_by_owner_and_name(owner_id, name) is not None:
             raise ConflictError(DUPLICATE_NAME)
         if is_shared:
-            self._check_shared_bucket_limit(
-                owner_id, owner.tier.type, owner.tier.max_shared_buckets
-            )
+            self.quota.check_new_shared_bucket(owner)
 
         try:
             bucket = self.buckets.add(
@@ -156,20 +156,6 @@ class BucketService:
         return bucket.owner_id == user_id or any(
             member.user_id == user_id for member in bucket.members
         )
-
-    def _check_shared_bucket_limit(
-        self, owner_id: uuid.UUID, tier: str, limit: int | None
-    ) -> None:
-        if limit is None:  # NULL = unlimited
-            return
-        if self.buckets.count_shared_by_owner(owner_id) >= limit:
-            if limit == 0:
-                raise BusinessRuleError(
-                    f"The '{tier}' tier does not allow shared buckets."
-                )
-            raise BusinessRuleError(
-                f"The '{tier}' tier allows at most {limit} shared buckets."
-            )
 
     def _raise_duplicate_name(self, error: IntegrityError) -> NoReturn:
         """Another request created the same bucket name in the meantime.
