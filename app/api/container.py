@@ -16,7 +16,14 @@ from app.events import (
     TierDeleted,
     TierUpdated,
 )
-from app.messaging import CommandSenderProtocol, RabbitMQCommandSender
+from app.messaging import (
+    TIER_EVENTS_EXCHANGE,
+    CommandSenderProtocol,
+    EventBroadcasterProtocol,
+    RabbitMQCommandSender,
+    RabbitMQEventBroadcaster,
+    RabbitMQEventSubscriber,
+)
 from app.repositories import (
     AuditLogRepository,
     BucketRepository,
@@ -55,6 +62,7 @@ from app.services.consumers import (
     TierAuditConsumer,
     TierCacheConsumer,
     TierEmailConsumer,
+    TierEventForwarder,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
@@ -90,6 +98,29 @@ def get_command_sender() -> CommandSenderProtocol:
 
 
 CommandSenderDep = Annotated[CommandSenderProtocol, Depends(get_command_sender)]
+
+
+@lru_cache
+def get_event_broadcaster() -> EventBroadcasterProtocol:
+    return RabbitMQEventBroadcaster(get_settings())
+
+
+EventBroadcasterDep = Annotated[
+    EventBroadcasterProtocol, Depends(get_event_broadcaster)
+]
+
+
+def create_tier_event_subscriber() -> RabbitMQEventSubscriber:
+    """Started with the application (app/main.py): clears this instance's cached plans
+    when a plan changes through any instance."""
+    cache_consumer = TierCacheConsumer(get_cache())
+    return RabbitMQEventSubscriber(
+        get_settings(),
+        TIER_EVENTS_EXCHANGE,
+        on_event=cache_consumer.handle,
+        # A change may have been missed while this instance was not connected.
+        on_subscribed=cache_consumer.clear,
+    )
 
 
 # Repositories (data access layer): interface -> implementation
@@ -155,18 +186,19 @@ AuditLogRepositoryDep = Annotated[
 
 
 # Events: which consumers handle each event. Created for every request, like the
-# services, so the consumers share the request's session.
+# services, so the consumers share the request's session. TierCacheConsumer is not here:
+# it gets the events through RabbitMQ (create_tier_event_subscriber).
 
 
 def get_consumer_service(
     session: DbSession,
-    cache: CacheDep,
+    broadcaster: EventBroadcasterDep,
     audit_logs: AuditLogRepositoryDep,
     users: UserRepositoryDep,
     commands: CommandSenderDep,
 ) -> ConsumerServiceProtocol:
     tier_consumers = [
-        TierCacheConsumer(cache),
+        TierEventForwarder(broadcaster),
         TierAuditConsumer(session, audit_logs),
     ]
     return ConsumerService(

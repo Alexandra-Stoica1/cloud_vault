@@ -8,9 +8,9 @@ logger = logging.getLogger(__name__)
 
 
 class TierCacheConsumer:
-    """Drops the cached plans after any change, so the next read loads them again from
-    the database. Runs after the commit, so a concurrent read cannot cache the old data
-    again."""
+    """Drops the cached plans of this instance after any change, so the next read loads
+    them again from the database. It gets the events from RabbitMQ, not from the
+    in-process publisher: the change may have been made through another instance."""
 
     execution_priority = 1
 
@@ -18,5 +18,8 @@ class TierCacheConsumer:
         self.cache = cache
 
     def handle(self, event: TierEvent) -> None:
+        self.clear()
+
+    def clear(self) -> None:
         self.cache.delete_prefix(CACHE_PREFIX)
-        logger.debug("Tier cache cleared after %s", type(event).__name__)
+        logger.debug("Tier cache cleared")
