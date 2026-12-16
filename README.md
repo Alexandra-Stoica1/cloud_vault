@@ -33,6 +33,9 @@ cloud_vault/
 │   │   └── consumers/    consumers of the events: what happens after a change, one job each
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
 │   ├── events/           event bus: interfaces, the in-process publisher, the event classes
+│   ├── messaging/        commands and their RabbitMQ sender, behind CommandSenderProtocol
+│   ├── mail/             e-mail sending (SMTP) behind EmailSenderProtocol
+│   ├── workers/          separate programs: email_worker.py sends the queued e-mails
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -67,6 +70,7 @@ The services, in `app/services/`:
 | `FolderService` | folder trees: create, rename, move, delete with their files |
 | `UploadService` | uploads: the checks at start, the presigned form, the content checks and deduplication on confirm |
 | `FileService` | confirmed files: list, download links, rename, move, delete |
+| `PlanEmailService` | writes and sends the e-mails about plans; used by the worker |
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
 `FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
@@ -171,6 +175,12 @@ The RabbitMQ data is kept in the `rabbitmq-data` volume.
 
 ```bash
 uvicorn app.main:app --reload
+```
+
+The e-mails are sent by a separate program. Start it in another terminal:
+
+```bash
+python -m app.workers.email_worker
 ```
 
 | URL | Description |
@@ -409,7 +419,8 @@ alembic revision -m "seed demo buckets"
 The application uses the standard `logging` module, configured in `app/core/logging.py`.
 Every module has its own logger (`logging.getLogger(__name__)`).
 
-- **File:** all records go to `logs/app.log`, including the uvicorn server logs.
+- **File:** all records go to `logs/app.log`, including the uvicorn server logs. The e-mail worker
+  writes to `logs/worker.log`.
   - At midnight the file is archived as `app.log.YYYY-MM-DD`.
   - Only the last `LOG_RETENTION_DAYS` archives are kept.
 - **Console:** the same records, while the server runs.
@@ -487,9 +498,27 @@ When a change is followed by several independent actions, the service publishes 
 
 | Event | Published by | Consumers, in order |
 |-------|--------------|---------------------|
-| `TierCreated`, `TierUpdated`, `TierDeleted` | `TierService` (`POST`, `PUT`, `DELETE /api/tiers`) | 1. `TierCacheConsumer`: clears the cached plans<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
+| `TierCreated`, `TierDeleted` | `TierService` (`POST`, `DELETE /api/tiers`) | 1. `TierCacheConsumer`: clears the cached plans<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
+| `TierUpdated` | `TierService` (`PUT /api/tiers/{id}`) | 1. `TierCacheConsumer`<br>2. `TierAuditConsumer`<br>3. `TierEmailConsumer`: queues an e-mail for each user of the plan |
 
 `TierUpdated` is published only when a value changed. It carries the changed fields with their old
 and new values (`changes`) and the admin who made the change (`changed_by`). The audit entry has
 `action_type` `tier.created`, `tier.updated` or `tier.deleted`, `resource_type` `tier`, and the
 type and the changes in `metadata`.
+
+## E-mail queue and worker
+
+When the price or a limit of a plan changes, its users get an e-mail. Sending it must not delay the
+admin's request, so `TierEmailConsumer` only puts one `SendPlanChangedEmail` command per user in a
+RabbitMQ queue, and the worker (`app/workers/email_worker.py`) sends them.
+
+- **Queue:** `emails.plan-changed`. It is durable and its messages are persistent, so they survive a
+  broker restart and wait while no worker runs.
+- **Sharing the work:** several workers can run at once. Each message goes to one of them, and a
+  worker takes the next one only after it finished the current one (`prefetch_count=1`).
+- **Delivery:** the worker acknowledges a message after the e-mail was sent. If it stops before
+  that, another worker gets the message (at-least-once), so an e-mail may rarely be sent twice.
+- **Failures:** sending is tried three times, 5 seconds apart. Then the message is moved to the
+  dead-letter queue `emails.plan-changed.dead`.
+- **RabbitMQ down:** the plan is still updated. The API logs an error and those e-mails are not
+  sent. The worker keeps trying to reconnect.
