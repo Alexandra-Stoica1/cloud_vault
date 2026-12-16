@@ -4,9 +4,12 @@ from contextlib import closing
 
 import pika
 from pika.adapters.blocking_connection import BlockingChannel
+from pika.exchange_type import ExchangeType
 from pydantic import BaseModel
 
 from app.core.config import Settings
+from app.events import TierEvent
+from app.messaging.events import encode_event
 
 # Without these, a broker that does not answer would hold the request much longer.
 SOCKET_TIMEOUT_SECONDS = 3
@@ -40,6 +43,13 @@ def declare_queue(channel: BlockingChannel, queue: str) -> None:
     )
 
 
+def declare_fanout_exchange(channel: BlockingChannel, exchange: str) -> None:
+    """A fanout exchange copies each message to every queue bound to it."""
+    channel.exchange_declare(
+        exchange=exchange, exchange_type=ExchangeType.fanout, durable=True
+    )
+
+
 class RabbitMQCommandSender:
     """Opens a connection for each call: pika connections cannot be shared between
     threads, the API runs its requests in several, and commands are sent rarely."""
@@ -68,3 +78,27 @@ class RabbitMQCommandSender:
                     ),
                     mandatory=True,
                 )
+
+
+class RabbitMQEventBroadcaster:
+    """Like RabbitMQCommandSender, opens a connection for each call. There are no confirms:
+    an event nobody is subscribed to is simply dropped."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def broadcast(self, exchange: str, event: TierEvent) -> None:
+        event_type, body = encode_event(event)
+        with closing(connect(self._settings)) as connection:
+            channel = connection.channel()
+            declare_fanout_exchange(channel, exchange)
+            channel.basic_publish(
+                exchange=exchange,
+                routing_key="",  # ignored by a fanout exchange
+                body=body,
+                properties=pika.BasicProperties(
+                    content_type="application/json",
+                    message_id=str(uuid.uuid4()),
+                    type=event_type,
+                ),
+            )
