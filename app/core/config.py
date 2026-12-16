@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, SecretStr
+from pydantic import AmqpDsn, AnyHttpUrl, Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     upload_url_expires_seconds: int = Field(default=900, ge=60, le=7 * 24 * 3600)
     download_url_expires_seconds: int = Field(default=300, ge=60, le=7 * 24 * 3600)
     max_upload_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
+
+    # Message broker (RabbitMQ): the queue of the e-mails the worker sends.
+    rabbitmq_url: AmqpDsn
+
+    # Mail server of the worker (Mailpit) and the sender of the e-mails.
+    smtp_host: str = "127.0.0.1"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    mail_from: str = "CloudVault <no-reply@cloudvault.local>"
 
     @property
     def sqlalchemy_database_url(self) -> str:
