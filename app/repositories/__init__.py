@@ -1,3 +1,4 @@
+from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.bucket_repository import BucketRepository
 from app.repositories.file_repository import FileRepository
 from app.repositories.folder_repository import FolderRepository
@@ -9,6 +10,7 @@ from app.repositories.transaction_repository import TransactionRepository
 from app.repositories.user_repository import UserRepository
 
 __all__ = [
+    "AuditLogRepository",
     "BucketRepository",
     "FileRepository",
     "FolderRepository",

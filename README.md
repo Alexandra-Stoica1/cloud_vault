@@ -30,7 +30,12 @@ cloud_vault/
 │   ├── repositories/     data access: database queries only
 │   │   └── interfaces/   one interface (Protocol) per repository, plus UnitOfWork
 │   ├── services/         business logic: rules, quotas, uploads; owns commit / rollback
+│   │   └── consumers/    consumers of the events: what happens after a change, one job each
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
+│   ├── events/           event bus: interfaces, the in-process publisher, the event classes
+│   ├── messaging/        RabbitMQ: commands (queue) and broadcast events (fanout exchange)
+│   ├── mail/             e-mail sending (SMTP) behind EmailSenderProtocol
+│   ├── workers/          separate programs: email_worker.py sends the queued e-mails
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -39,8 +44,8 @@ cloud_vault/
 │   └── views/            Jinja2 templates
 ├── migrations/           Alembic environment and versions
 ├── docker/               MinIO set-up script (bucket, API user, lifecycle rule)
-├── docs/                 dependency injection, deployment, Postman collection
-├── docker-compose.yml    MinIO
+├── docs/                 dependency injection, deployment, events and queues, Postman collection
+├── docker-compose.yml    MinIO, RabbitMQ, Mailpit
 ├── alembic.ini
 ├── requirements.txt
 └── .env.example
@@ -65,6 +70,7 @@ The services, in `app/services/`:
 | `FolderService` | folder trees: create, rename, move, delete with their files |
 | `UploadService` | uploads: the checks at start, the presigned form, the content checks and deduplication on confirm |
 | `FileService` | confirmed files: list, download links, rename, move, delete |
+| `PlanEmailService` | writes and sends the e-mails about plans; used by the worker |
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
 `FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
@@ -77,7 +83,7 @@ Services may use other services, also through the container: `UploadService` get
 
 - Python 3.12 or newer
 - PostgreSQL 15 or newer, running locally
-- Docker (Docker Desktop or Rancher Desktop), for the MinIO object storage
+- Docker (Docker Desktop or Rancher Desktop), for MinIO, RabbitMQ and Mailpit
 
 ### 2. Virtual environment and dependencies
 
@@ -151,10 +157,30 @@ MinIO no longer publishes community images, so the compose file uses Chainguard'
 from source and pinned by digest (the comments in `docker-compose.yml` show how to update them).
 The data is kept in the `minio-data` volume; `docker compose down -v` deletes it.
 
-### 6. Run the application
+### 6. Message broker and e-mails (RabbitMQ, Mailpit)
+
+`docker compose up -d` also starts RabbitMQ and Mailpit. Set `RABBITMQ_DEFAULT_USER`,
+`RABBITMQ_DEFAULT_PASS` and `RABBITMQ_URL` in `.env`; the container creates that user on its first
+start. Mailpit catches the e-mails the worker sends, so nothing leaves this machine.
+
+| URL | Description |
+|-----|-------------|
+| amqp://localhost:5672 | RabbitMQ, used by the API and the worker |
+| http://localhost:15672 | RabbitMQ management (sign in with `RABBITMQ_DEFAULT_USER`) |
+| http://localhost:8025 | Mailpit: the e-mails sent by the worker |
+
+The RabbitMQ data is kept in the `rabbitmq-data` volume.
+
+### 7. Run the application
 
 ```bash
 uvicorn app.main:app --reload
+```
+
+The e-mails are sent by a separate program. Start it in another terminal:
+
+```bash
+python -m app.workers.email_worker
 ```
 
 | URL | Description |
@@ -165,6 +191,9 @@ uvicorn app.main:app --reload
 
 To run it in production mode so other devices on the network can open it, see
 [docs/deployment.md](docs/deployment.md).
+
+To try the API from Postman, import
+[docs/postman/CloudVault.postman_collection.json](docs/postman/CloudVault.postman_collection.json).
 
 ## Admin pages
 
@@ -302,7 +331,8 @@ UUID; `type` (`free`, `standard`, ...) is its unique code.
 | DELETE | `/api/tiers/{id}` | - | `204`, `409` while users, subscriptions or payments use it |
 
 The `free` tier is what new users get, so it can be edited but not renamed or deleted (`400`).
-The plans are kept in a cache; see [Cache](#cache).
+The plans are kept in a cache, and every change is written to the audit log; see [Cache](#cache)
+and [Events](#events).
 
 ## Subscriptions and transactions API
 
@@ -392,7 +422,8 @@ alembic revision -m "seed demo buckets"
 The application uses the standard `logging` module, configured in `app/core/logging.py`.
 Every module has its own logger (`logging.getLogger(__name__)`).
 
-- **File:** all records go to `logs/app.log`, including the uvicorn server logs.
+- **File:** all records go to `logs/app.log`, including the uvicorn server logs. The e-mail worker
+  writes to `logs/worker.log`.
   - At midnight the file is archived as `app.log.YYYY-MM-DD`.
   - Only the last `LOG_RETENTION_DAYS` archives are kept.
 - **Console:** the same records, while the server runs.
@@ -438,13 +469,77 @@ cache.
   session.
 - **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
   database and cached. Hits and misses are logged at `DEBUG`.
-- **Invalidation:** every create, update or delete of a plan removes all keys starting with
-  `tiers:`, so the next read sees the change.
+- **Invalidation:** every create, update or delete of a plan publishes an event, which reaches every
+  instance through RabbitMQ. There, `TierCacheConsumer` removes all keys starting with `tiers:`, so
+  the next read sees the change (see [Broadcast events](#broadcast-events)).
 - **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
   the number of entries (1024 by default).
-- **Limits:** the cache lives in the process memory. A restart empties it, and several uvicorn
-  workers would each have their own copy, so a change made through one worker reaches the others
-  only when their entries expire.
+- **Limits:** the cache lives in the process memory. A restart empties it, and every instance has
+  its own copy.
 
 The bucket and upload limits of a user are read from the database, not from this cache, so a
 changed limit applies immediately.
+
+## Events
+
+When a change is followed by several independent actions, the service publishes an event
+(in-process publish/subscribe). The service does not know who reacts to it.
+
+- **Where:** `app/events/` (`interfaces.py` with the protocols, `publisher.py` with the in-process
+  `EventPublisher`). `EventPublisher.publish(event)` asks `ConsumerService` for the consumers of
+  the event type and runs them one after the other, lowest `execution_priority` first.
+- **In process:** the consumers are kept in a list and called directly, in the request that made
+  the change. An event is therefore lost if the process stops while it is handled. What must reach
+  other processes is sent on by a consumer, through RabbitMQ.
+- **Events** are facts, named in the past tense, and are published after the change was
+  committed. They carry only what the consumers need.
+- **Consumers** (`app/services/consumers/`) have one job each. A consumer that fails is logged
+  (`ERROR`, with the traceback) and the others still run; the change itself stays saved.
+- **Registration:** `get_consumer_service` in `app/api/container.py` lists the consumers of each
+  event. They are created for every request, so they share its database session.
+
+| Event | Published by | Consumers, in order |
+|-------|--------------|---------------------|
+| `TierCreated`, `TierDeleted` | `TierService` (`POST`, `DELETE /api/tiers`) | 1. `TierEventForwarder`: sends the event to every instance<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
+| `TierUpdated` | `TierService` (`PUT /api/tiers/{id}`) | 1. `TierEventForwarder`<br>2. `TierAuditConsumer`<br>3. `TierEmailConsumer`: queues an e-mail for each user of the plan |
+
+`TierUpdated` is published only when a value changed. It carries the changed fields with their old
+and new values (`changes`) and the admin who made the change (`changed_by`). The audit entry has
+`action_type` `tier.created`, `tier.updated` or `tier.deleted`, `resource_type` `tier`, and the
+type and the changes in `metadata`.
+
+The reasons behind these choices, the delivery guarantees and RabbitMQ screenshots are in
+[docs/events-and-queues.md](docs/events-and-queues.md).
+
+## E-mail queue and worker
+
+When the price or a limit of a plan changes, its users get an e-mail. Sending it must not delay the
+admin's request, so `TierEmailConsumer` only puts one `SendPlanChangedEmail` command per user in a
+RabbitMQ queue, and the worker (`app/workers/email_worker.py`) sends them.
+
+- **Queue:** `emails.plan-changed`. It is durable and its messages are persistent, so they survive a
+  broker restart and wait while no worker runs.
+- **Sharing the work:** several workers can run at once. Each message goes to one of them, and a
+  worker takes the next one only after it finished the current one (`prefetch_count=1`).
+- **Delivery:** the worker acknowledges a message after the e-mail was sent. If it stops before
+  that, another worker gets the message (at-least-once), so an e-mail may rarely be sent twice.
+- **Failures:** sending is tried three times, 5 seconds apart. Then the message is moved to the
+  dead-letter queue `emails.plan-changed.dead`.
+- **RabbitMQ down:** the plan is still updated. The API logs an error and those e-mails are not
+  sent. The worker keeps trying to reconnect.
+
+## Broadcast events
+
+Every instance of the API has its own cache, so all of them must know when a plan changes.
+`TierEventForwarder` publishes the tier events to the RabbitMQ fanout exchange `events.tiers`, which
+copies each message to every queue bound to it.
+
+- **Subscribing:** each instance starts a `RabbitMQEventSubscriber` in the FastAPI `lifespan`. It
+  listens in a background thread, through an exclusive queue named by the broker and deleted when
+  the instance stops.
+- **Handling:** `TierCacheConsumer` clears the cached plans of that instance. The instance that made
+  the change gets the event in the same way.
+- **Delivery:** at most once, without acknowledgements. An instance that is not connected misses the
+  event, so it clears its cached plans each time it (re)connects.
+- **RabbitMQ down:** the API still starts and the plan is still saved, but cached plans may be old
+  until the connection is back or the entries expire.

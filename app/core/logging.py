@@ -12,9 +12,10 @@ FILE_HANDLER_NAME = "cloudvault_file"
 UVICORN_LOGGERS = ("uvicorn", "uvicorn.access")
 
 
-def setup_logging(settings: Settings) -> None:
-    """Send every log record to the console and to logs/app.log. The file is rotated at
-    midnight (app.log.2026-12-09, ...) and only the last `log_retention_days` are kept."""
+def setup_logging(settings: Settings, file_name: str = LOG_FILE_NAME) -> None:
+    """Send every log record to the console and to a file in logs/: app.log for the API,
+    worker.log for the worker. The file is rotated at midnight (app.log.2026-12-09, ...)
+    and only the last `log_retention_days` are kept."""
     root = logging.getLogger()
     if any(handler.get_name() == FILE_HANDLER_NAME for handler in root.handlers):
         return  # already configured
@@ -23,7 +24,7 @@ def setup_logging(settings: Settings) -> None:
 
     settings.log_dir.mkdir(parents=True, exist_ok=True)
     file_handler = TimedRotatingFileHandler(
-        settings.log_dir / LOG_FILE_NAME,
+        settings.log_dir / file_name,
         when="midnight",
         backupCount=settings.log_retention_days,
         encoding="utf-8",
@@ -38,6 +39,10 @@ def setup_logging(settings: Settings) -> None:
     root.setLevel(settings.log_level)
     root.addHandler(file_handler)
     root.addHandler(console_handler)
+
+    # pika logs every step of a connection, and each failure several times; the code that
+    # uses it logs the error once.
+    logging.getLogger("pika").setLevel(logging.CRITICAL)
 
     # The server logs (startup, requests) go to the same file.
     for name in UVICORN_LOGGERS:

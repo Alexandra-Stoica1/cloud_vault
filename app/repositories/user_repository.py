@@ -28,6 +28,12 @@ class UserRepository:
     def get_by_username(self, username: str) -> User | None:
         return self.session.scalar(self._active().where(User.username == username))
 
+    def get_by_tier(self, tier_id: uuid.UUID) -> Sequence[User]:
+        """The users who are on the plan now."""
+        return self.session.scalars(
+            self._active().where(User.tier_id == tier_id).order_by(User.username)
+        ).all()
+
     def add(
         self,
         email: str,

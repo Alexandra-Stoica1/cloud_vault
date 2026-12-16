@@ -1,3 +1,6 @@
+from app.repositories.interfaces.audit_log_repository import (
+    AuditLogRepositoryProtocol,
+)
 from app.repositories.interfaces.bucket_repository import BucketRepositoryProtocol
 from app.repositories.interfaces.file_repository import FileRepositoryProtocol
 from app.repositories.interfaces.folder_repository import FolderRepositoryProtocol
@@ -15,6 +18,7 @@ from app.repositories.interfaces.unit_of_work import UnitOfWork
 from app.repositories.interfaces.user_repository import UserRepositoryProtocol
 
 __all__ = [
+    "AuditLogRepositoryProtocol",
     "BucketRepositoryProtocol",
     "FileRepositoryProtocol",
     "FolderRepositoryProtocol",

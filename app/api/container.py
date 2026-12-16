@@ -7,7 +7,25 @@ from sqlalchemy.orm import Session
 from app.core.cache import CacheProtocol, MemoryCache
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.events import (
+    ConsumerService,
+    ConsumerServiceProtocol,
+    EventPublisher,
+    EventPublisherProtocol,
+    TierCreated,
+    TierDeleted,
+    TierUpdated,
+)
+from app.messaging import (
+    TIER_EVENTS_EXCHANGE,
+    CommandSenderProtocol,
+    EventBroadcasterProtocol,
+    RabbitMQCommandSender,
+    RabbitMQEventBroadcaster,
+    RabbitMQEventSubscriber,
+)
 from app.repositories import (
+    AuditLogRepository,
     BucketRepository,
     FileRepository,
     FolderRepository,
@@ -18,6 +36,7 @@ from app.repositories import (
     UserRepository,
 )
 from app.repositories.interfaces import (
+    AuditLogRepositoryProtocol,
     BucketRepositoryProtocol,
     FileRepositoryProtocol,
     FolderRepositoryProtocol,
@@ -38,6 +57,12 @@ from app.services import (
     TransactionService,
     UploadService,
     UserService,
+)
+from app.services.consumers import (
+    TierAuditConsumer,
+    TierCacheConsumer,
+    TierEmailConsumer,
+    TierEventForwarder,
 )
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
@@ -64,6 +89,39 @@ def get_object_storage() -> ObjectStorageProtocol:
 
 
 ObjectStorageDep = Annotated[ObjectStorageProtocol, Depends(get_object_storage)]
+
+
+# Message broker: singleton, it keeps only the settings and connects when it sends
+@lru_cache
+def get_command_sender() -> CommandSenderProtocol:
+    return RabbitMQCommandSender(get_settings())
+
+
+CommandSenderDep = Annotated[CommandSenderProtocol, Depends(get_command_sender)]
+
+
+@lru_cache
+def get_event_broadcaster() -> EventBroadcasterProtocol:
+    return RabbitMQEventBroadcaster(get_settings())
+
+
+EventBroadcasterDep = Annotated[
+    EventBroadcasterProtocol, Depends(get_event_broadcaster)
+]
+
+
+def create_tier_event_subscriber() -> RabbitMQEventSubscriber:
+    """Started with the application (app/main.py): clears this instance's cached plans
+    when a plan changes through any instance."""
+    cache_consumer = TierCacheConsumer(get_cache())
+    return RabbitMQEventSubscriber(
+        get_settings(),
+        TIER_EVENTS_EXCHANGE,
+        on_event=cache_consumer.handle,
+        # A change may have been missed while this instance was not connected.
+        on_subscribed=cache_consumer.clear,
+    )
+
 
 # Repositories (data access layer): interface -> implementation
 
@@ -100,6 +158,10 @@ def get_transaction_repository(session: DbSession) -> TransactionRepositoryProto
     return TransactionRepository(session)
 
 
+def get_audit_log_repository(session: DbSession) -> AuditLogRepositoryProtocol:
+    return AuditLogRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -118,6 +180,44 @@ SubscriptionRepositoryDep = Annotated[
 TransactionRepositoryDep = Annotated[
     TransactionRepositoryProtocol, Depends(get_transaction_repository)
 ]
+AuditLogRepositoryDep = Annotated[
+    AuditLogRepositoryProtocol, Depends(get_audit_log_repository)
+]
+
+
+# Events: which consumers handle each event. Created for every request, like the
+# services, so the consumers share the request's session. TierCacheConsumer is not here:
+# it gets the events through RabbitMQ (create_tier_event_subscriber).
+
+
+def get_consumer_service(
+    session: DbSession,
+    broadcaster: EventBroadcasterDep,
+    audit_logs: AuditLogRepositoryDep,
+    users: UserRepositoryDep,
+    commands: CommandSenderDep,
+) -> ConsumerServiceProtocol:
+    tier_consumers = [
+        TierEventForwarder(broadcaster),
+        TierAuditConsumer(session, audit_logs),
+    ]
+    return ConsumerService(
+        {
+            TierCreated: tier_consumers,
+            TierUpdated: [*tier_consumers, TierEmailConsumer(users, commands)],
+            TierDeleted: tier_consumers,
+        }
+    )
+
+
+ConsumerServiceDep = Annotated[ConsumerServiceProtocol, Depends(get_consumer_service)]
+
+
+def get_event_publisher(consumers: ConsumerServiceDep) -> EventPublisherProtocol:
+    return EventPublisher(consumers)
+
+
+EventPublisherDep = Annotated[EventPublisherProtocol, Depends(get_event_publisher)]
 
 # Services (business layer)
 
@@ -230,9 +330,12 @@ UploadServiceDep = Annotated[UploadService, Depends(get_upload_service)]
 
 
 def get_tier_service(
-    session: DbSession, tiers: TierRepositoryDep, cache: CacheDep
+    session: DbSession,
+    tiers: TierRepositoryDep,
+    cache: CacheDep,
+    events: EventPublisherDep,
 ) -> TierService:
-    return TierService(session, tiers, cache)
+    return TierService(session, tiers, cache, events)
 
 
 TierServiceDep = Annotated[TierService, Depends(get_tier_service)]
