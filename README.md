@@ -33,7 +33,7 @@ cloud_vault/
 │   │   └── consumers/    consumers of the events: what happens after a change, one job each
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
 │   ├── events/           event bus: interfaces, the in-process publisher, the event classes
-│   ├── messaging/        commands and their RabbitMQ sender, behind CommandSenderProtocol
+│   ├── messaging/        RabbitMQ: commands (queue) and broadcast events (fanout exchange)
 │   ├── mail/             e-mail sending (SMTP) behind EmailSenderProtocol
 │   ├── workers/          separate programs: email_worker.py sends the queued e-mails
 │   ├── schemas/          Pydantic request / response models
@@ -44,7 +44,7 @@ cloud_vault/
 │   └── views/            Jinja2 templates
 ├── migrations/           Alembic environment and versions
 ├── docker/               MinIO set-up script (bucket, API user, lifecycle rule)
-├── docs/                 dependency injection, deployment, Postman collection
+├── docs/                 dependency injection, deployment, events and queues, Postman collection
 ├── docker-compose.yml    MinIO, RabbitMQ, Mailpit
 ├── alembic.ini
 ├── requirements.txt
@@ -191,6 +191,9 @@ python -m app.workers.email_worker
 
 To run it in production mode so other devices on the network can open it, see
 [docs/deployment.md](docs/deployment.md).
+
+To try the API from Postman, import
+[docs/postman/CloudVault.postman_collection.json](docs/postman/CloudVault.postman_collection.json).
 
 ## Admin pages
 
@@ -466,14 +469,13 @@ cache.
   session.
 - **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
   database and cached. Hits and misses are logged at `DEBUG`.
-- **Invalidation:** every create, update or delete of a plan publishes an event, and
-  `TierCacheConsumer` removes all keys starting with `tiers:`, so the next read sees the change
-  (see [Events](#events)).
+- **Invalidation:** every create, update or delete of a plan publishes an event, which reaches every
+  instance through RabbitMQ. There, `TierCacheConsumer` removes all keys starting with `tiers:`, so
+  the next read sees the change (see [Broadcast events](#broadcast-events)).
 - **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
   the number of entries (1024 by default).
-- **Limits:** the cache lives in the process memory. A restart empties it, and several uvicorn
-  workers would each have their own copy, so a change made through one worker reaches the others
-  only when their entries expire.
+- **Limits:** the cache lives in the process memory. A restart empties it, and every instance has
+  its own copy.
 
 The bucket and upload limits of a user are read from the database, not from this cache, so a
 changed limit applies immediately.
@@ -487,8 +489,8 @@ When a change is followed by several independent actions, the service publishes 
   `EventPublisher`). `EventPublisher.publish(event)` asks `ConsumerService` for the consumers of
   the event type and runs them one after the other, lowest `execution_priority` first.
 - **In process:** the consumers are kept in a list and called directly, in the request that made
-  the change; no message broker is involved. An event is therefore lost if the process stops
-  while it is handled, and it only reaches the consumers of this process.
+  the change. An event is therefore lost if the process stops while it is handled. What must reach
+  other processes is sent on by a consumer, through RabbitMQ.
 - **Events** are facts, named in the past tense, and are published after the change was
   committed. They carry only what the consumers need.
 - **Consumers** (`app/services/consumers/`) have one job each. A consumer that fails is logged
@@ -498,13 +500,16 @@ When a change is followed by several independent actions, the service publishes 
 
 | Event | Published by | Consumers, in order |
 |-------|--------------|---------------------|
-| `TierCreated`, `TierDeleted` | `TierService` (`POST`, `DELETE /api/tiers`) | 1. `TierCacheConsumer`: clears the cached plans<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
-| `TierUpdated` | `TierService` (`PUT /api/tiers/{id}`) | 1. `TierCacheConsumer`<br>2. `TierAuditConsumer`<br>3. `TierEmailConsumer`: queues an e-mail for each user of the plan |
+| `TierCreated`, `TierDeleted` | `TierService` (`POST`, `DELETE /api/tiers`) | 1. `TierEventForwarder`: sends the event to every instance<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
+| `TierUpdated` | `TierService` (`PUT /api/tiers/{id}`) | 1. `TierEventForwarder`<br>2. `TierAuditConsumer`<br>3. `TierEmailConsumer`: queues an e-mail for each user of the plan |
 
 `TierUpdated` is published only when a value changed. It carries the changed fields with their old
 and new values (`changes`) and the admin who made the change (`changed_by`). The audit entry has
 `action_type` `tier.created`, `tier.updated` or `tier.deleted`, `resource_type` `tier`, and the
 type and the changes in `metadata`.
+
+The reasons behind these choices, the delivery guarantees and RabbitMQ screenshots are in
+[docs/events-and-queues.md](docs/events-and-queues.md).
 
 ## E-mail queue and worker
 
@@ -522,3 +527,19 @@ RabbitMQ queue, and the worker (`app/workers/email_worker.py`) sends them.
   dead-letter queue `emails.plan-changed.dead`.
 - **RabbitMQ down:** the plan is still updated. The API logs an error and those e-mails are not
   sent. The worker keeps trying to reconnect.
+
+## Broadcast events
+
+Every instance of the API has its own cache, so all of them must know when a plan changes.
+`TierEventForwarder` publishes the tier events to the RabbitMQ fanout exchange `events.tiers`, which
+copies each message to every queue bound to it.
+
+- **Subscribing:** each instance starts a `RabbitMQEventSubscriber` in the FastAPI `lifespan`. It
+  listens in a background thread, through an exclusive queue named by the broker and deleted when
+  the instance stops.
+- **Handling:** `TierCacheConsumer` clears the cached plans of that instance. The instance that made
+  the change gets the event in the same way.
+- **Delivery:** at most once, without acknowledgements. An instance that is not connected misses the
+  event, so it clears its cached plans each time it (re)connects.
+- **RabbitMQ down:** the API still starts and the plan is still saved, but cached plans may be old
+  until the connection is back or the entries expire.
