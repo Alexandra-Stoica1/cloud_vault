@@ -16,6 +16,7 @@ from app.events import (
     TierDeleted,
     TierUpdated,
 )
+from app.messaging import CommandSenderProtocol, RabbitMQCommandSender
 from app.repositories import (
     AuditLogRepository,
     BucketRepository,
@@ -50,7 +51,11 @@ from app.services import (
     UploadService,
     UserService,
 )
-from app.services.consumers import TierAuditConsumer, TierCacheConsumer
+from app.services.consumers import (
+    TierAuditConsumer,
+    TierCacheConsumer,
+    TierEmailConsumer,
+)
 from app.storage import ObjectStorageProtocol, S3ObjectStorage
 
 # Unit of work of the request (one SQLAlchemy session, closed when the request ends).
@@ -76,6 +81,16 @@ def get_object_storage() -> ObjectStorageProtocol:
 
 
 ObjectStorageDep = Annotated[ObjectStorageProtocol, Depends(get_object_storage)]
+
+
+# Message broker: singleton, it keeps only the settings and connects when it sends
+@lru_cache
+def get_command_sender() -> CommandSenderProtocol:
+    return RabbitMQCommandSender(get_settings())
+
+
+CommandSenderDep = Annotated[CommandSenderProtocol, Depends(get_command_sender)]
+
 
 # Repositories (data access layer): interface -> implementation
 
@@ -144,7 +159,11 @@ AuditLogRepositoryDep = Annotated[
 
 
 def get_consumer_service(
-    session: DbSession, cache: CacheDep, audit_logs: AuditLogRepositoryDep
+    session: DbSession,
+    cache: CacheDep,
+    audit_logs: AuditLogRepositoryDep,
+    users: UserRepositoryDep,
+    commands: CommandSenderDep,
 ) -> ConsumerServiceProtocol:
     tier_consumers = [
         TierCacheConsumer(cache),
@@ -153,7 +172,7 @@ def get_consumer_service(
     return ConsumerService(
         {
             TierCreated: tier_consumers,
-            TierUpdated: tier_consumers,
+            TierUpdated: [*tier_consumers, TierEmailConsumer(users, commands)],
             TierDeleted: tier_consumers,
         }
     )

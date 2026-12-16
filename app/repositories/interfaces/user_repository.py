@@ -15,6 +15,8 @@ class UserRepositoryProtocol(Protocol):
 
     def get_by_username(self, username: str) -> User | None: ...
 
+    def get_by_tier(self, tier_id: uuid.UUID) -> Sequence[User]: ...
+
     def add(
         self,
         email: str,
