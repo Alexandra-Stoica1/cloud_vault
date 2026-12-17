@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from app.models import BonusEvent, BonusRuleId, RedemptionRuleId, User
 from app.repositories.interfaces import PointsRepositoryProtocol, UnitOfWork
 from app.services.exceptions import BusinessRuleError, NotFoundError
-from app.services.points_results import (
+from app.services.results import (
     PointsHistoryEntry,
     PointsSummary,
     RedemptionResult,
