@@ -2,13 +2,20 @@ import logging
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.models import BonusEvent, BonusRuleId
+from app.models import BonusEvent, BonusRuleId, RedemptionRuleId, User
 from app.repositories.interfaces import PointsRepositoryProtocol, UnitOfWork
-from app.services.exceptions import NotFoundError
+from app.services.exceptions import BusinessRuleError, NotFoundError
+from app.services.points_results import (
+    PointsHistoryEntry,
+    PointsSummary,
+    RedemptionResult,
+    Reward,
+)
+from app.services.reward_rules import REDEEMABLE_REWARDS
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +33,9 @@ DOCUMENT_TYPES = frozenset(
 )
 MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "video/mp4"})
 UPLOAD_RULES = (BonusRuleId.UPLOAD_DOCUMENT, BonusRuleId.UPLOAD_MEDIA)
+REWARD_NOT_FOUND = "The selected reward does not exist."
+REWARD_NOT_AVAILABLE = "This reward cannot be redeemed yet."
+UNLIMITED_SHARED_BUCKETS = "Your plan already allows any number of shared buckets."
 
 
 def upload_rule(mime_type: str | None) -> BonusRuleId | None:
@@ -122,6 +132,100 @@ class PointsService:
             if self.points.has_bonus(user_id, [BonusRuleId.DEDUP_ENABLED]):
                 return 0
             return self._award(user_id, BonusRuleId.DEDUP_ENABLED)
+
+    def get_summary(self, user_id: uuid.UUID) -> PointsSummary:
+        """The user's balance and login streak."""
+        account = self.points.get_account(user_id)
+        streak = self.points.get_login_streak(user_id)
+        return PointsSummary(
+            balance=account.balance if account is not None else 0,
+            current_streak=streak.current_streak if streak is not None else 0,
+            longest_streak=streak.longest_streak if streak is not None else 0,
+            last_login_date=streak.last_login_date if streak is not None else None,
+        )
+
+    def get_history(self, user_id: uuid.UUID) -> list[PointsHistoryEntry]:
+        """The points the user earned and spent, newest first."""
+        earned = [
+            PointsHistoryEntry(
+                kind="earned",
+                rule_id=bonus.event_type,
+                description=description,
+                points=bonus.points_earned,
+                created_at=bonus.created_at,
+                expires_at=None,
+            )
+            for bonus, description in self.points.list_bonuses(user_id)
+        ]
+        spent = [
+            PointsHistoryEntry(
+                kind="spent",
+                rule_id=redemption.reward_type,
+                description=description,
+                points=-redemption.points_spent,
+                created_at=redemption.created_at,
+                expires_at=redemption.expires_at,
+            )
+            for redemption, description in self.points.list_redemptions(user_id)
+        ]
+        return sorted(earned + spent, key=lambda entry: entry.created_at, reverse=True)
+
+    def list_rewards(self) -> list[Reward]:
+        """Every reward of the specification, and whether it can be redeemed yet."""
+        return [
+            Reward(
+                id=rule.id,
+                description=rule.description,
+                cost_points=rule.cost_points,
+                benefit_description=rule.benefit_description,
+                duration_days=rule.duration_days,
+                available=rule.id in REDEEMABLE_REWARDS,
+            )
+            for rule in self.points.list_redemption_rules()
+        ]
+
+    def redeem(self, user: User, reward_id: str) -> RedemptionResult:
+        """Spend points on a reward. The balance is checked and lowered with the points
+        account locked, so two requests cannot spend the same points. QuotaService
+        applies the reward while it lasts."""
+        rule = self.points.get_redemption_rule(reward_id)
+        if rule is None:
+            raise NotFoundError(REWARD_NOT_FOUND)
+        if rule.id not in REDEEMABLE_REWARDS:
+            raise BusinessRuleError(REWARD_NOT_AVAILABLE)
+        if (
+            rule.id == RedemptionRuleId.EXTRA_SHARED_BUCKET
+            and user.tier.max_shared_buckets is None
+        ):
+            raise BusinessRuleError(UNLIMITED_SHARED_BUCKETS)
+
+        now = datetime.now(UTC)
+        expires_at = (
+            now + timedelta(days=rule.duration_days) if rule.duration_days else None
+        )
+        with self._transaction(user.id):
+            account = self.points.lock_account(user.id)
+            if account.balance < rule.cost_points:
+                raise BusinessRuleError(
+                    f"Not enough points: '{rule.description}' costs {rule.cost_points} "
+                    f"and you have {account.balance}."
+                )
+            redemption = self.points.add_redemption(account, rule, expires_at)
+        logger.info(
+            "User %s spent %d points on %s (balance %d)",
+            user.id,
+            rule.cost_points,
+            rule.id,
+            account.balance,
+        )
+        return RedemptionResult(
+            id=redemption.id,
+            reward_id=rule.id,
+            points_spent=redemption.points_spent,
+            created_at=redemption.created_at,
+            expires_at=redemption.expires_at,
+            balance=account.balance,
+        )
 
     def _award(
         self,
