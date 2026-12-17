@@ -5,8 +5,10 @@ from app.services.results.points import (
     RedemptionResult,
     Reward,
 )
+from app.services.results.subscription import CurrentPlan
 
 __all__ = [
+    "CurrentPlan",
     "PointsHistoryEntry",
     "PointsSummary",
     "RedemptionResult",
