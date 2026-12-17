@@ -11,6 +11,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
+from app.events import EventPublisherProtocol, UserLoggedIn
 from app.models import User
 from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
@@ -43,6 +44,7 @@ class AuthService:
         refresh_tokens: RefreshTokenRepositoryProtocol,
         user_service: UserService,
         subscription_service: SubscriptionService,
+        events: EventPublisherProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
@@ -50,6 +52,7 @@ class AuthService:
         self.refresh_tokens = refresh_tokens
         self.user_service = user_service
         self.subscription_service = subscription_service
+        self.events = events
 
     def register(self, email: str, username: str, password: str) -> User:
         """Create a free account. Raises ConflictError if the email or username is taken."""
@@ -63,6 +66,7 @@ class AuthService:
         self.session.commit()
 
         logger.info("User %s signed in", user.id)
+        self.events.publish(UserLoggedIn(user.id, datetime.now(UTC)))
         return tokens
 
     def admin_login(self, email: str, password: str) -> tuple[str, int]:
@@ -106,6 +110,8 @@ class AuthService:
         tokens = self._issue_tokens(stored.user)
         self.session.commit()
         logger.debug("Tokens refreshed for user %s", stored.user_id)
+        # A client that stays signed in renews its session instead of signing in again.
+        self.events.publish(UserLoggedIn(stored.user_id, datetime.now(UTC)))
         return tokens
 
     def logout(self, refresh_token: str) -> None:
