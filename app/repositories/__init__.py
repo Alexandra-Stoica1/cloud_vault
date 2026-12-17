@@ -3,6 +3,7 @@ from app.repositories.bucket_repository import BucketRepository
 from app.repositories.file_repository import FileRepository
 from app.repositories.folder_repository import FolderRepository
 from app.repositories.notification_repository import NotificationRepository
+from app.repositories.points_repository import PointsRepository
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.subscription_repository import SubscriptionRepository
 from app.repositories.tier_repository import TierRepository
@@ -15,6 +16,7 @@ __all__ = [
     "FileRepository",
     "FolderRepository",
     "NotificationRepository",
+    "PointsRepository",
     "RefreshTokenRepository",
     "SubscriptionRepository",
     "TierRepository",
