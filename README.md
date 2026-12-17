@@ -30,7 +30,8 @@ cloud_vault/
 │   ├── repositories/     data access: database queries only
 │   │   └── interfaces/   one interface (Protocol) per repository, plus UnitOfWork
 │   ├── services/         business logic: rules, quotas, uploads; owns commit / rollback
-│   │   └── consumers/    consumers of the events: what happens after a change, one job each
+│   │   ├── consumers/    consumers of the events: what happens after a change, one job each
+│   │   └── results/      what the services return (dataclasses); the routers turn them into schemas
 │   ├── storage/          object storage (MinIO) behind ObjectStorageProtocol
 │   ├── events/           event bus: interfaces, the in-process publisher, the event classes
 │   ├── messaging/        RabbitMQ: commands (queue) and broadcast events (fanout exchange)
@@ -75,8 +76,9 @@ The services, in `app/services/`:
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
 `FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
-`reward_rules.py` holds what each reward adds, and `points_results.py` the results of
-`PointsService`.
+`reward_rules.py` holds what each reward adds. The services return plain dataclasses from
+`results/` (e.g. `TokenPair`, `CurrentPlan`), not the Pydantic schemas: the routers turn them into
+responses, so the services do not depend on the API.
 Services may use other services, also through the container: `UploadService` gets
 `BucketService` (access to the bucket) and `QuotaService` (the storage limit).
 

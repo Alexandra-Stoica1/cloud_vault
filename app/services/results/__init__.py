@@ -6,6 +6,7 @@ from app.services.results.points import (
     Reward,
 )
 from app.services.results.subscription import CurrentPlan
+from app.services.results.upload import StartedUpload
 
 __all__ = [
     "CurrentPlan",
@@ -13,5 +14,6 @@ __all__ = [
     "PointsSummary",
     "RedemptionResult",
     "Reward",
+    "StartedUpload",
     "TokenPair",
 ]
