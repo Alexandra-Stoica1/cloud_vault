@@ -1,7 +1,22 @@
+from enum import StrEnum
+
 from sqlalchemy import CheckConstraint, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+
+
+class RedemptionRuleId(StrEnum):
+    """The ids of the rows in redemption_rules (seeded by a migration), section 4 of
+    the specification."""
+
+    STORAGE_5GB = "storage_5gb"
+    STORAGE_20GB = "storage_20gb"
+    EXTRA_SHARED_BUCKET = "extra_shared_bucket"
+    STANDARD_DISCOUNT = "standard_discount"
+    PREMIUM_DISCOUNT = "premium_discount"
+    PUBLIC_SHARING = "public_sharing"
+    LARGER_FILES = "larger_files"
 
 
 class RedemptionRule(Base):
