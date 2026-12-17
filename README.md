@@ -65,15 +65,18 @@ The services, in `app/services/`:
 | `TierService` | plans (tiers), cached in memory |
 | `SubscriptionService` | the current plan, buying or changing a plan, expired subscriptions |
 | `TransactionService` | the payment history |
-| `QuotaService` | the storage used and the plan limits: checks an upload, a new shared bucket and a plan change |
+| `QuotaService` | the storage used and the limits (the plan plus the rewards bought with points): checks an upload, a new shared bucket and a plan change |
 | `BucketService` | buckets and who can access them |
 | `FolderService` | folder trees: create, rename, move, delete with their files |
 | `UploadService` | uploads: the checks at start, the presigned form, the content checks and deduplication on confirm |
 | `FileService` | confirmed files: list, download links, rename, move, delete |
 | `PlanEmailService` | writes and sends the e-mails about plans; used by the worker |
+| `PointsService` | points: awards the bonuses, the balance and history, redeems rewards |
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
 `FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
+`reward_rules.py` holds what each reward adds, and `points_results.py` the results of
+`PointsService`.
 Services may use other services, also through the container: `UploadService` gets
 `BucketService` (access to the bucket) and `QuotaService` (the storage limit).
 
@@ -340,7 +343,7 @@ All endpoints need `Authorization: Bearer <access_token>` and work on the signed
 
 | Method | Endpoint | Body | Response |
 |--------|----------|------|----------|
-| GET | `/api/subscriptions/me` | - | `200` current plan (`tier`), active `subscription` (`null` on the free plan), `used_bytes`, `shared_buckets` |
+| GET | `/api/subscriptions/me` | - | `200` current plan (`tier`), active `subscription` (`null` on the free plan), `used_bytes`, `shared_buckets`, and the limits with the rewards bought with points: `storage_limit_bytes`, `shared_bucket_limit` (`null` = unlimited) |
 | POST | `/api/subscriptions` | `tier_id` | `200` the new current plan; `400` the user does not fit the plan, `404` unknown plan, `409` already on this plan |
 | GET | `/api/transactions` | - | `200` the user's payments, newest first: `amount`, `currency`, `tier`, `tier_id`, `status`, `created_at` |
 
@@ -572,3 +575,33 @@ database.
   signed in keeps the streak. A missed day starts the streak again from 1.
 - **Balance:** `points_accounts.balance` changes in the same transaction as the `bonus_events` row.
   The account is locked meanwhile, so two requests cannot both award a bonus that is given once.
+
+### Spending points
+
+| Reward | Cost | What it gives |
+|--------|------|---------------|
+| `storage_5gb` | 100 | 5 GB more storage for 7 days |
+| `storage_20gb` | 300 | 20 GB more storage for 30 days |
+| `extra_shared_bucket` | 200 | one more shared bucket, for good |
+
+- **Redeeming:** `PointsService.redeem()` checks the balance and records a `points_redemptions` row
+  with `expires_at` (`NULL` = permanent). The points account is locked meanwhile, so two requests
+  cannot spend the same points.
+- **Applied by `QuotaService`:** the storage limit is the plan's storage plus the storage rewards
+  that did not expire, and the shared bucket limit is the plan's limit plus the extra buckets.
+  Rewards add up. An extra shared bucket cannot be redeemed on a plan with unlimited shared buckets.
+- **When a reward expires:** files above the limit are kept, but new uploads are refused until space
+  is freed, as with an expired subscription.
+- **Not available yet:** the discounts, public sharing on Free and larger single files are listed
+  with `available: false`; redeeming them returns `400`.
+
+### Points API
+
+All endpoints need `Authorization: Bearer <access_token>`.
+
+| Method | Endpoint | Body | Response |
+|--------|----------|------|----------|
+| GET | `/api/points/me` | - | `200` `balance`, `current_streak`, `longest_streak`, `last_login_date` |
+| GET | `/api/points/me/history` | - | `200` points earned and spent, newest first: `kind` (`earned` / `spent`), `rule_id`, `description`, `points` (negative when spent), `created_at`, `expires_at` |
+| GET | `/api/points/rewards` | - | `200` the rewards, cheapest first, with `cost_points`, `duration_days` and `available` |
+| POST | `/api/points/me/redemptions` | `reward_id` | `201` the redemption and the new `balance`; `400` not enough points, not available yet or unlimited shared buckets, `404` unknown reward |
