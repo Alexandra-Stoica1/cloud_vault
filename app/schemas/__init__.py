@@ -23,6 +23,13 @@ from app.schemas.file import (
     PresignedUploadResponse,
 )
 from app.schemas.folder import FolderRequest, FolderResponse
+from app.schemas.points import (
+    PointsHistoryResponse,
+    PointsSummaryResponse,
+    RedemptionRequest,
+    RedemptionResponse,
+    RewardResponse,
+)
 from app.schemas.settings import UserSettingsRequest, UserSettingsResponse
 from app.schemas.subscription import (
     CurrentPlanResponse,
@@ -49,10 +56,15 @@ __all__ = [
     "FolderResponse",
     "LoginRequest",
     "LogoutRequest",
+    "PointsHistoryResponse",
+    "PointsSummaryResponse",
     "PresignedDownloadResponse",
     "PresignedUploadResponse",
+    "RedemptionRequest",
+    "RedemptionResponse",
     "RefreshRequest",
     "RegisterRequest",
+    "RewardResponse",
     "SubscriptionRequest",
     "SubscriptionResponse",
     "TierRequest",

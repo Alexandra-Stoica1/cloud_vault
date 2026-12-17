@@ -31,6 +31,9 @@ class CurrentPlan:
     subscription: Subscription | None  # None on the free plan
     used_bytes: int  # personal buckets: the storage that counts toward the limit
     shared_buckets: int
+    # The plan's limits plus the rewards bought with points.
+    storage_limit_bytes: int
+    shared_bucket_limit: int | None  # None = unlimited
 
 
 class SubscriptionService:
@@ -51,12 +54,15 @@ class SubscriptionService:
         self.quota = quota
 
     def get_current(self, user: User) -> CurrentPlan:
-        """The user's plan, its active subscription and how much of the plan is used."""
+        """The user's plan, its active subscription, how much of it is used, and the
+        limits with the rewards bought with points."""
         return CurrentPlan(
             tier=user.tier,
             subscription=self.subscriptions.get_active(user.id),
             used_bytes=self.quota.used_bytes(user.id),
             shared_buckets=self.quota.shared_buckets(user.id),
+            storage_limit_bytes=self.quota.storage_limit(user),
+            shared_bucket_limit=self.quota.shared_bucket_limit(user),
         )
 
     def change_plan(self, user: User, tier_id: uuid.UUID) -> CurrentPlan:

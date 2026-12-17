@@ -12,7 +12,7 @@ from app.models.login_streak import LoginStreak
 from app.models.notification import Notification
 from app.models.points_account import PointsAccount
 from app.models.points_redemption import PointsRedemption
-from app.models.redemption_rule import RedemptionRule
+from app.models.redemption_rule import RedemptionRule, RedemptionRuleId
 from app.models.referral import Referral
 from app.models.refresh_token import RefreshToken
 from app.models.subscription import Subscription
@@ -41,6 +41,7 @@ __all__ = [
     "PointsAccount",
     "PointsRedemption",
     "RedemptionRule",
+    "RedemptionRuleId",
     "Referral",
     "RefreshToken",
     "Subscription",
