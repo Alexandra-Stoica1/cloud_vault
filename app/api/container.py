@@ -251,9 +251,11 @@ EventPublisherDep = Annotated[EventPublisherProtocol, Depends(get_event_publishe
 
 
 def get_quota_service(
-    buckets: BucketRepositoryDep, files: FileRepositoryDep
+    buckets: BucketRepositoryDep,
+    files: FileRepositoryDep,
+    points: PointsRepositoryDep,
 ) -> QuotaService:
-    return QuotaService(buckets, files)
+    return QuotaService(buckets, files, points)
 
 
 QuotaServiceDep = Annotated[QuotaService, Depends(get_quota_service)]

@@ -23,6 +23,9 @@ class CurrentPlanResponse(BaseModel):
     subscription: SubscriptionResponse | None  # null on the free plan
     used_bytes: int
     shared_buckets: int
+    # The plan's limits plus the rewards bought with points (tier has the plan's own).
+    storage_limit_bytes: int
+    shared_bucket_limit: int | None  # null = unlimited
 
 
 class SubscriptionRequest(BaseModel):
