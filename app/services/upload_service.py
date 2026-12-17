@@ -9,6 +9,7 @@ import filetype
 from sqlalchemy.exc import IntegrityError
 
 from app.core.formatting import format_size
+from app.events import EventPublisherProtocol, FileUploaded
 from app.models import Bucket, File, FileStatus, User
 from app.repositories.interfaces import (
     BucketRepositoryProtocol,
@@ -74,6 +75,7 @@ class UploadService:
         bucket_service: BucketService,
         quota: QuotaService,
         storage: ObjectStorageProtocol,
+        events: EventPublisherProtocol,
         max_upload_bytes: int,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
@@ -85,6 +87,7 @@ class UploadService:
         self.bucket_service = bucket_service
         self.quota = quota
         self.storage = storage
+        self.events = events
         self.max_upload_bytes = max_upload_bytes
 
     def start_upload(
@@ -309,6 +312,17 @@ class UploadService:
                 file.size_bytes,
                 file.bucket_id,
                 file.uploader_id,
+            )
+        # Only the request that confirmed the file publishes it, not a retried confirm.
+        # The type is the detected one: a declared type could be anything.
+        if confirmed and file.uploader_id is not None:
+            self.events.publish(
+                FileUploaded(
+                    file.id,
+                    file.uploader_id,
+                    detected.mime if detected is not None else None,
+                    content_hash,
+                )
             )
         return file
 

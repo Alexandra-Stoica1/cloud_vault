@@ -10,6 +10,7 @@ from app.services.exceptions import (
 )
 from app.services.file_service import FileService
 from app.services.folder_service import FolderService
+from app.services.points_service import PointsService
 from app.services.quota_service import QuotaService
 from app.services.subscription_service import CurrentPlan, SubscriptionService
 from app.services.tier_service import TierService
@@ -28,6 +29,7 @@ __all__ = [
     "FolderService",
     "NotFoundError",
     "PermissionDeniedError",
+    "PointsService",
     "QuotaService",
     "ServiceError",
     "StartedUpload",

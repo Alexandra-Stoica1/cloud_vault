@@ -502,6 +502,9 @@ When a change is followed by several independent actions, the service publishes 
 |-------|--------------|---------------------|
 | `TierCreated`, `TierDeleted` | `TierService` (`POST`, `DELETE /api/tiers`) | 1. `TierEventForwarder`: sends the event to every instance<br>2. `TierAuditConsumer`: writes an `audit_logs` entry |
 | `TierUpdated` | `TierService` (`PUT /api/tiers/{id}`) | 1. `TierEventForwarder`<br>2. `TierAuditConsumer`<br>3. `TierEmailConsumer`: queues an e-mail for each user of the plan |
+| `FileUploaded` | `UploadService` (confirm of an upload) | `PointsConsumer`: B3, and B1 or B2 |
+| `UserLoggedIn` | `AuthService` (sign-in and session refresh) | `PointsConsumer`: B4, B5 and the login streak |
+| `DedupEnabled` | `UserService` (`PUT /api/users/me/settings`) | `PointsConsumer`: B6 |
 
 `TierUpdated` is published only when a value changed. It carries the changed fields with their old
 and new values (`changes`) and the admin who made the change (`changed_by`). The audit entry has
@@ -543,3 +546,29 @@ copies each message to every queue bound to it.
   event, so it clears its cached plans each time it (re)connects.
 - **RabbitMQ down:** the API still starts and the plan is still saved, but cached plans may be old
   until the connection is back or the entries expire.
+
+## Points
+
+Users earn points for what they do in the application. The rules are rows of `bonus_rules`, seeded by
+a migration together with the rewards in `redemption_rules`, so their points can be changed in the
+database.
+
+| Rule | Points | When |
+|------|--------|------|
+| B1 `upload_document` | 10 | a PDF, DOCX or XLSX file, once for each content |
+| B2 `upload_media` | 3 | a JPG, PNG or MP4 file, once for each content |
+| B3 `first_upload` | 50 | the first file ever |
+| B4 `daily_login` | 5 | the first sign-in of a day |
+| B5 `login_streak_7` | 25 | every 7 days in a row, on top of B4 |
+| B6 `dedup_enabled` | 15 | deduplication turned on for the first time |
+
+- **How:** the services publish events (see [Events](#events)), and `PointsConsumer` calls
+  `PointsService`. If awarding fails, the upload, sign-in or setting is still saved and the error is
+  logged.
+- **File type:** detected from the content, so a PDF renamed to `.png` is still a document and a
+  text file renamed to `.pdf` earns nothing. A content that already earned points earns nothing
+  again: duplicates, and files deleted and uploaded again.
+- **Days:** counted in Romanian time. A session refresh counts as a sign-in, so a user who stays
+  signed in keeps the streak. A missed day starts the streak again from 1.
+- **Balance:** `points_accounts.balance` changes in the same transaction as the `bonus_events` row.
+  The account is locked meanwhile, so two requests cannot both award a bonus that is given once.

@@ -4,6 +4,7 @@ from app.repositories.interfaces.audit_log_repository import (
 from app.repositories.interfaces.bucket_repository import BucketRepositoryProtocol
 from app.repositories.interfaces.file_repository import FileRepositoryProtocol
 from app.repositories.interfaces.folder_repository import FolderRepositoryProtocol
+from app.repositories.interfaces.points_repository import PointsRepositoryProtocol
 from app.repositories.interfaces.refresh_token_repository import (
     RefreshTokenRepositoryProtocol,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "BucketRepositoryProtocol",
     "FileRepositoryProtocol",
     "FolderRepositoryProtocol",
+    "PointsRepositoryProtocol",
     "RefreshTokenRepositoryProtocol",
     "SubscriptionRepositoryProtocol",
     "TierRepositoryProtocol",

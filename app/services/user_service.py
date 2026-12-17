@@ -7,6 +7,7 @@ from typing import NoReturn
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
+from app.events import DedupEnabled, EventPublisherProtocol
 from app.models import Tier, TierType, User, UserSettings
 from app.repositories.interfaces import (
     RefreshTokenRepositoryProtocol,
@@ -55,6 +56,7 @@ class UserService:
         tiers: TierRepositoryProtocol,
         refresh_tokens: RefreshTokenRepositoryProtocol,
         subscription_service: SubscriptionService,
+        events: EventPublisherProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
@@ -62,6 +64,7 @@ class UserService:
         self.tiers = tiers
         self.refresh_tokens = refresh_tokens
         self.subscription_service = subscription_service
+        self.events = events
 
     def list_all(self) -> Sequence[User]:
         return self.users.get_all()
@@ -165,6 +168,7 @@ class UserService:
     def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings:
         """API: turn deduplication on or off. It applies to the uploads confirmed from
         now on; files already uploaded stay as they are."""
+        was_enabled = user.settings is not None and user.settings.dedup_enabled
         settings = self.users.update_settings(user, dedup_enabled)
         self.session.commit()
         self.session.refresh(settings)
@@ -173,6 +177,8 @@ class UserService:
             "enabled" if dedup_enabled else "disabled",
             user.id,
         )
+        if dedup_enabled and not was_enabled:
+            self.events.publish(DedupEnabled(user.id))
         return settings
 
     def _check_unique(

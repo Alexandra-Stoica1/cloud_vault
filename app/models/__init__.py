@@ -1,7 +1,7 @@
 from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.bonus_event import BonusEvent
-from app.models.bonus_rule import BonusFrequency, BonusRule
+from app.models.bonus_rule import BonusFrequency, BonusRule, BonusRuleId
 from app.models.bucket import Bucket
 from app.models.bucket_invitation import BucketInvitation
 from app.models.bucket_member import BucketMember, BucketRole
@@ -27,6 +27,7 @@ __all__ = [
     "BonusEvent",
     "BonusFrequency",
     "BonusRule",
+    "BonusRuleId",
     "Bucket",
     "BucketInvitation",
     "BucketMember",

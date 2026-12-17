@@ -10,11 +10,14 @@ from app.db.session import get_db
 from app.events import (
     ConsumerService,
     ConsumerServiceProtocol,
+    DedupEnabled,
     EventPublisher,
     EventPublisherProtocol,
+    FileUploaded,
     TierCreated,
     TierDeleted,
     TierUpdated,
+    UserLoggedIn,
 )
 from app.messaging import (
     TIER_EVENTS_EXCHANGE,
@@ -29,6 +32,7 @@ from app.repositories import (
     BucketRepository,
     FileRepository,
     FolderRepository,
+    PointsRepository,
     RefreshTokenRepository,
     SubscriptionRepository,
     TierRepository,
@@ -40,6 +44,7 @@ from app.repositories.interfaces import (
     BucketRepositoryProtocol,
     FileRepositoryProtocol,
     FolderRepositoryProtocol,
+    PointsRepositoryProtocol,
     RefreshTokenRepositoryProtocol,
     SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
@@ -51,6 +56,7 @@ from app.services import (
     BucketService,
     FileService,
     FolderService,
+    PointsService,
     QuotaService,
     SubscriptionService,
     TierService,
@@ -59,6 +65,7 @@ from app.services import (
     UserService,
 )
 from app.services.consumers import (
+    PointsConsumer,
     TierAuditConsumer,
     TierCacheConsumer,
     TierEmailConsumer,
@@ -162,6 +169,10 @@ def get_audit_log_repository(session: DbSession) -> AuditLogRepositoryProtocol:
     return AuditLogRepository(session)
 
 
+def get_points_repository(session: DbSession) -> PointsRepositoryProtocol:
+    return PointsRepository(session)
+
+
 UserRepositoryDep = Annotated[UserRepositoryProtocol, Depends(get_user_repository)]
 TierRepositoryDep = Annotated[TierRepositoryProtocol, Depends(get_tier_repository)]
 RefreshTokenRepositoryDep = Annotated[
@@ -183,11 +194,23 @@ TransactionRepositoryDep = Annotated[
 AuditLogRepositoryDep = Annotated[
     AuditLogRepositoryProtocol, Depends(get_audit_log_repository)
 ]
+PointsRepositoryDep = Annotated[
+    PointsRepositoryProtocol, Depends(get_points_repository)
+]
 
 
 # Events: which consumers handle each event. Created for every request, like the
 # services, so the consumers share the request's session. TierCacheConsumer is not here:
 # it gets the events through RabbitMQ (create_tier_event_subscriber).
+
+
+def get_points_service(
+    session: DbSession, points: PointsRepositoryDep
+) -> PointsService:
+    return PointsService(session, points)
+
+
+PointsServiceDep = Annotated[PointsService, Depends(get_points_service)]
 
 
 def get_consumer_service(
@@ -196,16 +219,21 @@ def get_consumer_service(
     audit_logs: AuditLogRepositoryDep,
     users: UserRepositoryDep,
     commands: CommandSenderDep,
+    points: PointsServiceDep,
 ) -> ConsumerServiceProtocol:
     tier_consumers = [
         TierEventForwarder(broadcaster),
         TierAuditConsumer(session, audit_logs),
     ]
+    points_consumers = [PointsConsumer(points)]
     return ConsumerService(
         {
             TierCreated: tier_consumers,
             TierUpdated: [*tier_consumers, TierEmailConsumer(users, commands)],
             TierDeleted: tier_consumers,
+            FileUploaded: points_consumers,
+            UserLoggedIn: points_consumers,
+            DedupEnabled: points_consumers,
         }
     )
 
@@ -255,8 +283,11 @@ def get_user_service(
     tiers: TierRepositoryDep,
     refresh_tokens: RefreshTokenRepositoryDep,
     subscription_service: SubscriptionServiceDep,
+    events: EventPublisherDep,
 ) -> UserService:
-    return UserService(session, users, tiers, refresh_tokens, subscription_service)
+    return UserService(
+        session, users, tiers, refresh_tokens, subscription_service, events
+    )
 
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
@@ -268,9 +299,10 @@ def get_auth_service(
     refresh_tokens: RefreshTokenRepositoryDep,
     user_service: UserServiceDep,
     subscription_service: SubscriptionServiceDep,
+    events: EventPublisherDep,
 ) -> AuthService:
     return AuthService(
-        session, users, refresh_tokens, user_service, subscription_service
+        session, users, refresh_tokens, user_service, subscription_service, events
     )
 
 
@@ -312,6 +344,7 @@ def get_upload_service(
     bucket_service: BucketServiceDep,
     quota: QuotaServiceDep,
     storage: ObjectStorageDep,
+    events: EventPublisherDep,
 ) -> UploadService:
     return UploadService(
         session,
@@ -322,6 +355,7 @@ def get_upload_service(
         bucket_service,
         quota,
         storage,
+        events,
         max_upload_bytes=get_settings().max_upload_bytes,
     )
 
