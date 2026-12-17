@@ -1,7 +1,6 @@
 import hashlib
 import logging
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import BinaryIO, NoReturn
 
@@ -38,7 +37,8 @@ from app.services.file_rules import (
     raise_integrity_error,
 )
 from app.services.quota_service import QuotaService
-from app.storage import ObjectStorageProtocol, PresignedUpload
+from app.services.results import StartedUpload
+from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +53,6 @@ DEFAULT_CONTENT_TYPE = "application/octet-stream"
 BLOCKED_MIME_TYPES = frozenset({"application/x-msdownload", "application/x-executable"})
 # filetype looks at most at the first 8192 bytes of a file.
 SIGNATURE_BYTES = 8192
-
-
-@dataclass(frozen=True)
-class StartedUpload:
-    file: File
-    upload: PresignedUpload
 
 
 class UploadService:

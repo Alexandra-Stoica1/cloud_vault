@@ -1,11 +1,10 @@
 import logging
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 
-from app.models import Subscription, Tier, TierType, TransactionStatus, User
+from app.models import Tier, TierType, TransactionStatus, User
 from app.repositories.interfaces import (
     SubscriptionRepositoryProtocol,
     TierRepositoryProtocol,
@@ -15,6 +14,7 @@ from app.repositories.interfaces import (
 )
 from app.services.exceptions import ConflictError, NotFoundError
 from app.services.quota_service import QuotaService
+from app.services.results import CurrentPlan
 
 logger = logging.getLogger(__name__)
 
@@ -23,17 +23,6 @@ TIER_NOT_FOUND = "The selected plan does not exist."
 SAME_PLAN = "You are already on this plan."
 PLAN_CHANGED = "Your plan was changed by another request. Try again."
 FREE_TIER_MISSING = "The free plan is missing."
-
-
-@dataclass(frozen=True)
-class CurrentPlan:
-    tier: Tier
-    subscription: Subscription | None  # None on the free plan
-    used_bytes: int  # personal buckets: the storage that counts toward the limit
-    shared_buckets: int
-    # The plan's limits plus the rewards bought with points.
-    storage_limit_bytes: int
-    shared_bucket_limit: int | None  # None = unlimited
 
 
 class SubscriptionService:
