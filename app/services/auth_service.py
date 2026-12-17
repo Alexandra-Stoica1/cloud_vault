@@ -1,5 +1,4 @@
 import logging
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.core.config import get_settings
@@ -19,6 +18,7 @@ from app.repositories.interfaces import (
     UserRepositoryProtocol,
 )
 from app.services.exceptions import AuthenticationError, PermissionDeniedError
+from app.services.results import TokenPair
 from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
 
@@ -27,13 +27,6 @@ logger = logging.getLogger(__name__)
 INVALID_CREDENTIALS = "Invalid email or password."
 INVALID_REFRESH_TOKEN = "Invalid or expired refresh token."
 NOT_AN_ADMIN = "This account is not an administrator."
-
-
-@dataclass(frozen=True)
-class TokenPair:
-    access_token: str
-    refresh_token: str
-    expires_in: int  # access token lifetime, in seconds
 
 
 class AuthService:
