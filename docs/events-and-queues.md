@@ -108,11 +108,27 @@ again. To make up for missed events, each instance also clears its cached plans 
 | **Handling fails** | three attempts, then the dead-letter queue | the error is logged |
 | **Suited for** | work that must be done once | telling everyone interested |
 
+## Storage delete queue
+
+`DeleteStoredObjects` is a command too: the objects of deleted files must be removed once, by one
+worker. The rows are already deleted when it is sent, so the user sees the change at once and only
+the space in MinIO is freed later.
+
+```
+DELETE a file, folder, bucket or account → rows deleted and committed
+   └── StoredObjectRemover → queue storage.delete-objects → storage worker → MinIO
+                                        └── after 3 failed attempts: storage.delete-objects.dead
+```
+
+Unlike the e-mails, nothing is lost while RabbitMQ is down: `StoredObjectRemover` then deletes the
+objects itself, in the request.
+
 ## When RabbitMQ is down
 
 The plan is still saved and the audit entry is still written, because a failing consumer does not
 stop the others. The e-mails for that change are not sent, since their commands never reached the
-queue, and the instances may show the old plan until they reconnect or their entries expire.
+queue, and the instances may show the old plan until they reconnect or their entries expire. The
+objects of deleted files are removed directly by the API instead of through the queue.
 
 A *transactional outbox* would remove this limitation: the commands would be saved in the database, in
 the same transaction as the plan, and sent to the broker afterwards.
