@@ -284,11 +284,22 @@ def get_user_service(
     users: UserRepositoryDep,
     tiers: TierRepositoryDep,
     refresh_tokens: RefreshTokenRepositoryDep,
+    buckets: BucketRepositoryDep,
+    files: FileRepositoryDep,
+    storage: ObjectStorageDep,
     subscription_service: SubscriptionServiceDep,
     events: EventPublisherDep,
 ) -> UserService:
     return UserService(
-        session, users, tiers, refresh_tokens, subscription_service, events
+        session,
+        users,
+        tiers,
+        refresh_tokens,
+        buckets,
+        files,
+        storage,
+        subscription_service,
+        events,
     )
 
 
