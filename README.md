@@ -36,7 +36,7 @@ cloud_vault/
 │   ├── events/           event bus: interfaces, the in-process publisher, the event classes
 │   ├── messaging/        RabbitMQ: commands (queue) and broadcast events (fanout exchange)
 │   ├── mail/             e-mail sending (SMTP) behind EmailSenderProtocol
-│   ├── workers/          separate programs: email_worker.py sends the queued e-mails, storage_worker.py deletes the objects of deleted files
+│   ├── workers/          separate programs: email_worker.py sends the queued e-mails, storage_worker.py deletes the objects of deleted files; queue_worker.py holds QueueWorker, the abstract base of both
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -75,8 +75,8 @@ The services, in `app/services/`:
 | `PointsService` | points: awards the bonuses, the balance and history, redeems rewards |
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
-`FileService`; `file_objects.py` holds the object keys and the direct delete of objects in MinIO.
-`StoredObjectRemover` hands the objects of deleted files to the storage worker (see
+`FileService`; `file_objects.py` holds the object keys. `StoredObjectRemover` hands the objects of
+deleted files to the storage worker, or deletes them itself while RabbitMQ is down (see
 [Storage delete queue and worker](#storage-delete-queue-and-worker)).
 `reward_rules.py` holds what each reward adds. The services return plain dataclasses from
 `results/` (e.g. `TokenPair`, `CurrentPlan`), not the Pydantic schemas: the routers turn them into
@@ -558,6 +558,30 @@ MinIO is removed afterwards by a separate program, so the request does not wait 
   message goes to the dead-letter queue `storage.delete-objects.dead`.
 - **RabbitMQ down:** the objects are deleted directly in the request, as before the queue. If MinIO
   fails too, it is only logged and the objects stay behind.
+
+## Queue workers
+
+Both workers inherit from the abstract `QueueWorker` (`app/workers/queue_worker.py`), which holds
+what every worker does the same way (template method):
+
+- reads the messages of its queue one at a time and checks them against the command class;
+- calls `handle(command)` and retries the errors listed in `retry_on` three times, 5 seconds
+  apart;
+- acknowledges the message after `handle` succeeded, or rejects it to the dead-letter queue;
+- reconnects every 5 seconds while RabbitMQ is down, and stops on Ctrl+C.
+
+A worker only sets what is its own:
+
+| | `EmailWorker` | `StorageWorker` |
+|---|---|---|
+| **Queue** | `emails.plan-changed` | `storage.delete-objects` |
+| **Command** | `SendPlanChangedEmail` | `DeleteStoredObjects` |
+| **`handle`** | sends the e-mail | deletes the objects from MinIO |
+| **Retried errors** | `OSError` (SMTP) | MinIO not reachable |
+| **Log file** | `logs/worker.log` | `logs/storage-worker.log` |
+
+The dependencies come through the constructor (`EmailWorker(emails)`, `StorageWorker(storage)`),
+so tests can pass fakes; `create(settings)` builds the real ones when the worker starts.
 
 ## Broadcast events
 
