@@ -9,8 +9,7 @@ from app.messaging import (
     DeleteStoredObjects,
 )
 from app.repositories.interfaces import FileRepositoryProtocol
-from app.services.file_objects import remove_objects
-from app.storage import ObjectStorageProtocol
+from app.storage import STORAGE_UNREACHABLE_ERRORS, ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +55,27 @@ class StoredObjectRemover:
                 error,
                 len(unused),
             )
-            remove_objects(self.storage, unused)
+            self._delete_now(unused)
             return
         logger.info("%d object(s) queued for deletion", len(unused))
+
+    def _delete_now(self, keys: Sequence[str]) -> None:
+        """A MinIO failure is only logged: it leaves unused objects behind, never listed
+        files without content."""
+        try:
+            self.storage.delete_many(keys)
+        except STORAGE_UNREACHABLE_ERRORS as error:
+            # Expected while MinIO is down: one line, no traceback. Objects under uploads/
+            # are removed later by the MinIO lifecycle rule; the others stay until removed.
+            logger.warning(
+                "MinIO is not reachable, %d object(s) of deleted files were left: %s (%s)",
+                len(keys),
+                ", ".join(keys),
+                error,
+            )
+        except Exception:
+            logger.exception(
+                "%d object(s) of deleted files could not be removed from MinIO: %s",
+                len(keys),
+                ", ".join(keys),
+            )
