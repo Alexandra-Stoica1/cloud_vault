@@ -3,7 +3,6 @@ import uuid
 from collections.abc import Sequence
 
 from app.models import File, FileStatus
-from app.repositories.interfaces import FileRepositoryProtocol
 from app.storage import STORAGE_UNREACHABLE_ERRORS, ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
@@ -29,8 +28,9 @@ def stored_key(file: File) -> str:
 
 
 def remove_objects(storage: ObjectStorageProtocol, keys: Sequence[str]) -> None:
-    """Delete the objects of files whose rows are already gone. A MinIO failure is only
-    logged: it leaves unused objects behind, never listed files without content."""
+    """Delete now the objects of files whose rows are already gone (StoredObjectRemover,
+    while RabbitMQ is down). A MinIO failure is only logged: it leaves unused objects
+    behind, never listed files without content."""
     if not keys:
         return
     try:
@@ -50,14 +50,3 @@ def remove_objects(storage: ObjectStorageProtocol, keys: Sequence[str]) -> None:
             len(keys),
             ", ".join(keys),
         )
-
-
-def remove_unused_objects(
-    storage: ObjectStorageProtocol,
-    files: FileRepositoryProtocol,
-    keys: Sequence[str],
-) -> None:
-    """Like remove_objects, after the rows were deleted and committed, but objects still
-    used by other files are kept: a duplicate shares the object of the file it copies."""
-    in_use = files.keys_in_use(keys)
-    remove_objects(storage, [key for key in keys if key not in in_use])
