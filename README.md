@@ -36,7 +36,7 @@ cloud_vault/
 │   ├── events/           event bus: interfaces, the in-process publisher, the event classes
 │   ├── messaging/        RabbitMQ: commands (queue) and broadcast events (fanout exchange)
 │   ├── mail/             e-mail sending (SMTP) behind EmailSenderProtocol
-│   ├── workers/          separate programs: email_worker.py sends the queued e-mails
+│   ├── workers/          separate programs: email_worker.py sends the queued e-mails, storage_worker.py deletes the objects of deleted files; queue_worker.py holds QueueWorker, the abstract base of both
 │   ├── schemas/          Pydantic request / response models
 │   ├── api/
 │   │   ├── container.py  dependency injection: builds the repositories and services
@@ -75,7 +75,9 @@ The services, in `app/services/`:
 | `PointsService` | points: awards the bonuses, the balance and history, redeems rewards |
 
 `file_rules.py` holds the file name and folder checks shared by `UploadService` and
-`FileService`; `file_objects.py` holds the object keys and the clean-up of objects in MinIO.
+`FileService`; `file_objects.py` holds the object keys. `StoredObjectRemover` hands the objects of
+deleted files to the storage worker, or deletes them itself while RabbitMQ is down (see
+[Storage delete queue and worker](#storage-delete-queue-and-worker)).
 `reward_rules.py` holds what each reward adds. The services return plain dataclasses from
 `results/` (e.g. `TokenPair`, `CurrentPlan`), not the Pydantic schemas: the routers turn them into
 responses, so the services do not depend on the API.
@@ -182,10 +184,12 @@ The RabbitMQ data is kept in the `rabbitmq-data` volume.
 uvicorn app.main:app --reload
 ```
 
-The e-mails are sent by a separate program. Start it in another terminal:
+The e-mails and the removal of deleted files from MinIO are done by separate programs. Start each
+in its own terminal:
 
 ```bash
 python -m app.workers.email_worker
+python -m app.workers.storage_worker
 ```
 
 | URL | Description |
@@ -220,8 +224,8 @@ An account is deleted the same way from the admin pages (`/users/{id}/delete`) a
 (`DELETE /api/users/me`):
 
 - the buckets the user owns are deleted for good, the shared ones too, with their folders,
-  files, members and invitations; the content of their files is then removed from MinIO, except
-  the objects other files still use (duplicates);
+  files, members and invitations; the content of their files is then removed from MinIO by the
+  storage worker, except the objects other files still use (duplicates);
 - the user leaves the shared buckets of other users; the files they uploaded there stay, since
   they belong to those buckets;
 - every refresh token is revoked; the user cannot sign in and their access tokens stop working;
@@ -317,8 +321,9 @@ Rules:
   downloads the file under its name. With `inline=true`, images, PDFs, video and audio open in the
   browser with the detected type; any other type is still downloaded (`inline: false`).
 - **Storage:** the object key is built from the file id, so renaming or moving a file never
-  touches MinIO. Deleting a file, a folder or a bucket removes the rows first, then the objects
-  that no other file uses.
+  touches MinIO. Deleting a file, a folder or a bucket removes the rows first; the objects that no
+  other file uses are then deleted by the storage worker (see
+  [Storage delete queue and worker](#storage-delete-queue-and-worker)).
 
 ## Tiers API
 
@@ -428,7 +433,7 @@ The application uses the standard `logging` module, configured in `app/core/logg
 Every module has its own logger (`logging.getLogger(__name__)`).
 
 - **File:** all records go to `logs/app.log`, including the uvicorn server logs. The e-mail worker
-  writes to `logs/worker.log`.
+  writes to `logs/worker.log` and the storage worker to `logs/storage-worker.log`.
   - At midnight the file is archived as `app.log.YYYY-MM-DD`.
   - Only the last `LOG_RETENTION_DAYS` archives are kept.
 - **Console:** the same records, while the server runs.
@@ -535,6 +540,48 @@ RabbitMQ queue, and the worker (`app/workers/email_worker.py`) sends them.
   dead-letter queue `emails.plan-changed.dead`.
 - **RabbitMQ down:** the plan is still updated. The API logs an error and those e-mails are not
   sent. The worker keeps trying to reconnect.
+
+## Storage delete queue and worker
+
+Deleting a file, a folder, a bucket or an account removes the database rows at once. The content in
+MinIO is removed afterwards by a separate program, so the request does not wait for MinIO.
+
+- **Command:** after the commit, `StoredObjectRemover` keeps the keys that no other file uses
+  (duplicates share their object) and queues them as `DeleteStoredObjects`, at most 1000 keys
+  per message, as many as one S3 request deletes.
+- **Queue:** `storage.delete-objects`, durable, with persistent messages. The worker
+  (`app/workers/storage_worker.py`) deletes the keys and acknowledges the message afterwards.
+- **Delivery:** at least once. Deleting an object twice does no harm, and a key nobody uses is
+  never used again: new files get new keys, and a duplicate only reuses the key of a file that
+  still exists.
+- **Failures:** while MinIO is down, the delete is tried three times, 5 seconds apart. Then the
+  message goes to the dead-letter queue `storage.delete-objects.dead`.
+- **RabbitMQ down:** the objects are deleted directly in the request, as before the queue. If MinIO
+  fails too, it is only logged and the objects stay behind.
+
+## Queue workers
+
+Both workers inherit from the abstract `QueueWorker` (`app/workers/queue_worker.py`), which holds
+what every worker does the same way (template method):
+
+- reads the messages of its queue one at a time and checks them against the command class;
+- calls `handle(command)` and retries the errors listed in `retry_on` three times, 5 seconds
+  apart;
+- acknowledges the message after `handle` succeeded, or rejects it to the dead-letter queue;
+- reconnects every 5 seconds while RabbitMQ is down, and stops on Ctrl+C.
+
+A worker only sets what is its own:
+
+| | `EmailWorker` | `StorageWorker` |
+|---|---|---|
+| **Queue** | `emails.plan-changed` | `storage.delete-objects` |
+| **Command** | `SendPlanChangedEmail` | `DeleteStoredObjects` |
+| **`handle`** | sends the e-mail | deletes the objects from MinIO |
+| **Retried errors** | `OSError` (SMTP) | MinIO not reachable |
+| **Log file** | `logs/worker.log` | `logs/storage-worker.log` |
+
+The dependencies come through the constructor (`EmailWorker(emails)`, `StorageWorker(storage)`),
+so tests can pass fakes; `create(settings)` builds the real ones when the worker starts.
 
 ## Broadcast events
 

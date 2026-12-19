@@ -21,8 +21,8 @@ from app.services.exceptions import (
     PermissionDeniedError,
     ServiceError,
 )
-from app.services.file_objects import remove_unused_objects, stored_key
-from app.storage import ObjectStorageProtocol
+from app.services.file_objects import stored_key
+from app.services.stored_object_remover import StoredObjectRemover
 
 logger = logging.getLogger(__name__)
 
@@ -51,14 +51,14 @@ class FolderService:
         files: FileRepositoryProtocol,
         buckets: BucketRepositoryProtocol,
         bucket_service: BucketService,
-        storage: ObjectStorageProtocol,
+        objects: StoredObjectRemover,
     ) -> None:
         self.session = session
         self.folders = folders
         self.files = files
         self.buckets = buckets
         self.bucket_service = bucket_service
-        self.storage = storage
+        self.objects = objects
 
     def list_by_bucket(
         self, bucket_id: uuid.UUID, user_id: uuid.UUID
@@ -135,7 +135,7 @@ class FolderService:
             self.buckets.add_used_bytes(bucket_id, -freed)
         self.folders.delete(folder)  # the subfolders go with it (ON DELETE CASCADE)
         self.session.commit()
-        remove_unused_objects(self.storage, self.files, keys)
+        self.objects.remove_unused(keys)
         logger.info(
             "Folder %s deleted with %d file(s) by user %s",
             folder_id,
