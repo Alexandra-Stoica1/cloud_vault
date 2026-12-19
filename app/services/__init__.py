@@ -13,6 +13,7 @@ from app.services.folder_service import FolderService
 from app.services.points_service import PointsService
 from app.services.quota_service import QuotaService
 from app.services.results import CurrentPlan, StartedUpload, TokenPair
+from app.services.stored_object_remover import StoredObjectRemover
 from app.services.subscription_service import SubscriptionService
 from app.services.tier_service import TierService
 from app.services.transaction_service import TransactionService
@@ -34,6 +35,7 @@ __all__ = [
     "QuotaService",
     "ServiceError",
     "StartedUpload",
+    "StoredObjectRemover",
     "SubscriptionService",
     "TierService",
     "TokenPair",
