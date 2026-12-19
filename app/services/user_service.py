@@ -10,6 +10,8 @@ from app.core.security import hash_password
 from app.events import DedupEnabled, EventPublisherProtocol
 from app.models import Tier, TierType, User, UserSettings
 from app.repositories.interfaces import (
+    BucketRepositoryProtocol,
+    FileRepositoryProtocol,
     RefreshTokenRepositoryProtocol,
     TierRepositoryProtocol,
     UnitOfWork,
@@ -21,7 +23,9 @@ from app.services.exceptions import (
     NotFoundError,
     ServiceError,
 )
+from app.services.file_objects import remove_unused_objects, stored_key
 from app.services.subscription_service import SubscriptionService
+from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +59,9 @@ class UserService:
         users: UserRepositoryProtocol,
         tiers: TierRepositoryProtocol,
         refresh_tokens: RefreshTokenRepositoryProtocol,
+        buckets: BucketRepositoryProtocol,
+        files: FileRepositoryProtocol,
+        storage: ObjectStorageProtocol,
         subscription_service: SubscriptionService,
         events: EventPublisherProtocol,
     ) -> None:
@@ -63,6 +70,9 @@ class UserService:
         self.users = users
         self.tiers = tiers
         self.refresh_tokens = refresh_tokens
+        self.buckets = buckets
+        self.files = files
+        self.storage = storage
         self.subscription_service = subscription_service
         self.events = events
 
@@ -147,19 +157,20 @@ class UserService:
     def delete(
         self, user_id: uuid.UUID, acting_user_id: uuid.UUID | None = None
     ) -> None:
-        """Soft delete: the account disappears from the application and is signed out
-        everywhere, but its row and history (payments, points, ...) are kept.
+        """Admin pages: delete a user's account (see _delete_account).
 
         `acting_user_id` is the admin doing the delete, who cannot delete themselves.
         """
         user = self.get(user_id)  # 404 if it does not exist or is already deleted
         if acting_user_id is not None and user.id == acting_user_id:
             raise BusinessRuleError(CANNOT_DELETE_SELF)
+        self._delete_account(user)
+        logger.info("User %s deleted by %s", user.id, acting_user_id)
 
-        self.users.soft_delete(user)
-        self.refresh_tokens.revoke_all_for_user(user.id)
-        self.session.commit()
-        logger.info("User %s soft-deleted by %s", user.id, acting_user_id)
+    def delete_own_account(self, user: User) -> None:
+        """API: the signed-in user deletes their account (see _delete_account)."""
+        self._delete_account(user)
+        logger.info("User %s deleted their own account", user.id)
 
     def get_settings(self, user: User) -> UserSettings:
         """The user's preferences; the defaults when the user has no settings row."""
@@ -180,6 +191,27 @@ class UserService:
         if dedup_enabled and not was_enabled:
             self.events.publish(DedupEnabled(user.id))
         return settings
+
+    def _delete_account(self, user: User) -> None:
+        """Delete an account the same way from the admin pages and the API.
+        The buckets the user owns are deleted, with their files also removed from MinIO.
+        The user leaves other shared buckets, where their files stay. Every session is
+        revoked and the user is soft-deleted, so their history is kept.
+        """
+        owned = self.buckets.get_by_owner(user.id)
+        # Read before the delete: the database removes the file rows with the buckets.
+        keys = [
+            stored_key(file)
+            for bucket in owned
+            for file in self.files.get_by_bucket(bucket.id)
+        ]
+        for bucket in owned:
+            self.buckets.delete(bucket)
+        self.buckets.remove_memberships(user.id)
+        self.refresh_tokens.revoke_all_for_user(user.id)
+        self.users.soft_delete(user)
+        self.session.commit()
+        remove_unused_objects(self.storage, self.files, keys)
 
     def _check_unique(
         self, email: str, username: str, exclude_id: uuid.UUID | None = None

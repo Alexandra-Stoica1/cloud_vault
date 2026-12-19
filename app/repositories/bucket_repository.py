@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from app.models import Bucket, BucketMember, BucketRole, File, Folder, User
@@ -107,3 +107,9 @@ class BucketRepository:
     def delete(self, bucket: Bucket) -> None:
         self.session.delete(bucket)
         self.session.flush()
+
+    def remove_memberships(self, user_id: uuid.UUID) -> None:
+        """Take the user out of every shared bucket they are a member of."""
+        self.session.execute(
+            delete(BucketMember).where(BucketMember.user_id == user_id)
+        )

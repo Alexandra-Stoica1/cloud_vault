@@ -1,19 +1,19 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 
 from app.api.container import UserServiceDep
 from app.api.deps import CurrentUser
 from app.schemas import UserSettingsRequest, UserSettingsResponse
 
-router = APIRouter(prefix="/api/users/me/settings", tags=["settings API"])
+router = APIRouter(prefix="/api/users/me", tags=["users API"])
 
 
-@router.get("", response_model=UserSettingsResponse)
+@router.get("/settings", response_model=UserSettingsResponse)
 def get_my_settings(users: UserServiceDep, user: CurrentUser):
     """The preferences of the signed-in user (deduplication is off by default)."""
     return UserSettingsResponse.model_validate(users.get_settings(user))
 
 
-@router.put("", response_model=UserSettingsResponse)
+@router.put("/settings", response_model=UserSettingsResponse)
 def update_my_settings(
     body: UserSettingsRequest, users: UserServiceDep, user: CurrentUser
 ):
@@ -23,3 +23,11 @@ def update_my_settings(
     return UserSettingsResponse.model_validate(
         users.update_settings(user, body.dedup_enabled)
     )
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+def delete_my_account(users: UserServiceDep, user: CurrentUser) -> None:
+    """Delete the signed-in user's account, as the admin pages do: the buckets they
+    own are deleted with their files, they leave the other shared buckets, every
+    session is revoked and the account is soft-deleted."""
+    users.delete_own_account(user)
