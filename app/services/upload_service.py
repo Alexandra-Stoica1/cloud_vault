@@ -259,7 +259,8 @@ class UploadService:
         content_hash = digest.hexdigest()
 
         # Deduplication: the uploader already has a file with this content, so the new
-        # file reuses its object instead of storing a second copy.
+        # file reuses its object instead of storing a second copy. The original stays
+        # locked until the commit below, so it cannot be deleted with its object meanwhile.
         original = self._find_original(file, content_hash)
         file_key = original.file_key if original is not None else file.file_key
         if original is None:
@@ -284,10 +285,6 @@ class UploadService:
             if original is None:
                 self.storage.delete(file_key)
             raise_integrity_error(self.session, error)
-        if original is not None and self.storage.stat(file_key) is None:
-            # The original was deleted with its object meanwhile: the upload has the same
-            # content, so it takes the object's place.
-            self.storage.copy(upload_key, file_key)
         self.storage.delete(upload_key)
         self.session.refresh(file)
         if original is not None:

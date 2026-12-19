@@ -36,7 +36,8 @@ class StoredObjectRemover:
 
     def remove_unused(self, keys: Sequence[str]) -> None:
         # A key nobody uses stays unused: new files get new keys, and a duplicate only
-        # reuses the key of a file that still exists. So the worker can delete it later.
+        # reuses the key of a file it keeps locked until it is saved (find_ready_copy).
+        # So the worker can delete it later.
         in_use = self.files.keys_in_use(keys)
         unused = [key for key in dict.fromkeys(keys) if key not in in_use]
         if not unused:

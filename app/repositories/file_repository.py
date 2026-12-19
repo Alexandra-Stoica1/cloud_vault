@@ -66,7 +66,12 @@ class FileRepository:
         self, uploader_id: uuid.UUID, content_hash: str, size_bytes: int
     ) -> File | None:
         """A confirmed file of the uploader with the same content (hash and size), whose
-        stored object a new upload can reuse. Originals first, then the oldest."""
+        stored object a new upload can reuse. Originals first, then the oldest.
+
+        The row stays locked (FOR SHARE) until the transaction ends, so it cannot be
+        deleted before the new file is saved with its key: the delete waits, then sees
+        that the key is still in use and keeps the object. A file whose delete is
+        already running is waited for and not returned."""
         stmt = (
             select(File)
             .where(
@@ -77,6 +82,7 @@ class FileRepository:
             )
             .order_by(File.is_duplicate, File.created_at)
             .limit(1)
+            .with_for_update(read=True, of=File)
         )
         return self.session.scalars(stmt).first()
 
