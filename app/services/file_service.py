@@ -17,7 +17,7 @@ from app.services.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from app.services.file_objects import remove_unused_objects, stored_key
+from app.services.file_objects import stored_key
 from app.services.file_rules import (
     FILE_NOT_FOUND,
     NAME_TAKEN,
@@ -25,6 +25,7 @@ from app.services.file_rules import (
     check_name,
     raise_integrity_error,
 )
+from app.services.stored_object_remover import StoredObjectRemover
 from app.storage import ObjectStorageProtocol, PresignedDownload
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ class FileService:
         folders: FolderRepositoryProtocol,
         bucket_service: BucketService,
         storage: ObjectStorageProtocol,
+        objects: StoredObjectRemover,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
@@ -65,6 +67,7 @@ class FileService:
         self.folders = folders
         self.bucket_service = bucket_service
         self.storage = storage
+        self.objects = objects
 
     def list_all(self) -> Sequence[File]:
         return self.files.get_all()
@@ -204,7 +207,7 @@ class FileService:
         if ready:
             self.buckets.add_used_bytes(bucket_id, -size_bytes)
         self.session.commit()
-        remove_unused_objects(self.storage, self.files, [key])
+        self.objects.remove_unused([key])
         logger.info("File %s deleted from bucket %s", file_id, bucket_id)
 
     def _get_ready(self, file_id: uuid.UUID, user_id: uuid.UUID) -> File:

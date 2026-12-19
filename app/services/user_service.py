@@ -23,9 +23,9 @@ from app.services.exceptions import (
     NotFoundError,
     ServiceError,
 )
-from app.services.file_objects import remove_unused_objects, stored_key
+from app.services.file_objects import stored_key
+from app.services.stored_object_remover import StoredObjectRemover
 from app.services.subscription_service import SubscriptionService
-from app.storage import ObjectStorageProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ class UserService:
         refresh_tokens: RefreshTokenRepositoryProtocol,
         buckets: BucketRepositoryProtocol,
         files: FileRepositoryProtocol,
-        storage: ObjectStorageProtocol,
+        objects: StoredObjectRemover,
         subscription_service: SubscriptionService,
         events: EventPublisherProtocol,
     ) -> None:
@@ -72,7 +72,7 @@ class UserService:
         self.refresh_tokens = refresh_tokens
         self.buckets = buckets
         self.files = files
-        self.storage = storage
+        self.objects = objects
         self.subscription_service = subscription_service
         self.events = events
 
@@ -211,7 +211,7 @@ class UserService:
         self.refresh_tokens.revoke_all_for_user(user.id)
         self.users.soft_delete(user)
         self.session.commit()
-        remove_unused_objects(self.storage, self.files, keys)
+        self.objects.remove_unused(keys)
 
     def _check_unique(
         self, email: str, username: str, exclude_id: uuid.UUID | None = None

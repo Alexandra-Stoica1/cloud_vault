@@ -17,9 +17,9 @@ from app.services.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from app.services.file_objects import remove_unused_objects, stored_key
+from app.services.file_objects import stored_key
 from app.services.quota_service import QuotaService
-from app.storage import ObjectStorageProtocol
+from app.services.stored_object_remover import StoredObjectRemover
 
 logger = logging.getLogger(__name__)
 BUCKET_NOT_FOUND = "Bucket not found."
@@ -34,7 +34,7 @@ class BucketService:
         users: UserRepositoryProtocol,
         files: FileRepositoryProtocol,
         quota: QuotaService,
-        storage: ObjectStorageProtocol,
+        objects: StoredObjectRemover,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.session = session
@@ -42,7 +42,7 @@ class BucketService:
         self.users = users
         self.files = files
         self.quota = quota
-        self.storage = storage
+        self.objects = objects
 
     def list_all(self) -> Sequence[Bucket]:
         return self.buckets.get_all()
@@ -143,7 +143,7 @@ class BucketService:
         keys = [stored_key(file) for file in self.files.get_by_bucket(bucket_id)]
         self.buckets.delete(bucket)
         self.session.commit()
-        remove_unused_objects(self.storage, self.files, keys)
+        self.objects.remove_unused(keys)
         logger.info(
             "Bucket %s deleted with its folders and %d file(s) by %s",
             bucket_id,

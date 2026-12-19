@@ -58,6 +58,7 @@ from app.services import (
     FolderService,
     PointsService,
     QuotaService,
+    StoredObjectRemover,
     SubscriptionService,
     TierService,
     TransactionService,
@@ -261,6 +262,19 @@ def get_quota_service(
 QuotaServiceDep = Annotated[QuotaService, Depends(get_quota_service)]
 
 
+def get_stored_object_remover(
+    files: FileRepositoryDep,
+    storage: ObjectStorageDep,
+    commands: CommandSenderDep,
+) -> StoredObjectRemover:
+    return StoredObjectRemover(files, storage, commands)
+
+
+StoredObjectRemoverDep = Annotated[
+    StoredObjectRemover, Depends(get_stored_object_remover)
+]
+
+
 def get_subscription_service(
     session: DbSession,
     subscriptions: SubscriptionRepositoryDep,
@@ -286,7 +300,7 @@ def get_user_service(
     refresh_tokens: RefreshTokenRepositoryDep,
     buckets: BucketRepositoryDep,
     files: FileRepositoryDep,
-    storage: ObjectStorageDep,
+    objects: StoredObjectRemoverDep,
     subscription_service: SubscriptionServiceDep,
     events: EventPublisherDep,
 ) -> UserService:
@@ -297,7 +311,7 @@ def get_user_service(
         refresh_tokens,
         buckets,
         files,
-        storage,
+        objects,
         subscription_service,
         events,
     )
@@ -325,9 +339,9 @@ def get_bucket_service(
     users: UserRepositoryDep,
     files: FileRepositoryDep,
     quota: QuotaServiceDep,
-    storage: ObjectStorageDep,
+    objects: StoredObjectRemoverDep,
 ) -> BucketService:
-    return BucketService(session, buckets, users, files, quota, storage)
+    return BucketService(session, buckets, users, files, quota, objects)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -341,8 +355,11 @@ def get_file_service(
     folders: FolderRepositoryDep,
     bucket_service: BucketServiceDep,
     storage: ObjectStorageDep,
+    objects: StoredObjectRemoverDep,
 ) -> FileService:
-    return FileService(session, files, buckets, folders, bucket_service, storage)
+    return FileService(
+        session, files, buckets, folders, bucket_service, storage, objects
+    )
 
 
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
@@ -394,9 +411,9 @@ def get_folder_service(
     files: FileRepositoryDep,
     buckets: BucketRepositoryDep,
     bucket_service: BucketServiceDep,
-    storage: ObjectStorageDep,
+    objects: StoredObjectRemoverDep,
 ) -> FolderService:
-    return FolderService(session, folders, files, buckets, bucket_service, storage)
+    return FolderService(session, folders, files, buckets, bucket_service, objects)
 
 
 FolderServiceDep = Annotated[FolderService, Depends(get_folder_service)]
