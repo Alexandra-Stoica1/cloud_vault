@@ -62,7 +62,7 @@ The services, in `app/services/`:
 | Service | Responsibility |
 |---------|----------------|
 | `AuthService` | sign-in, tokens, sign-out; ends an expired plan at sign-in and token refresh |
-| `UserService` | users and their settings (deduplication); soft delete |
+| `UserService` | users and their settings (deduplication); deleting an account, the same from the admin pages and the API |
 | `TierService` | plans (tiers), cached in memory |
 | `SubscriptionService` | the current plan, buying or changing a plan, expired subscriptions |
 | `TransactionService` | the payment history |
@@ -214,23 +214,22 @@ not administrators get `403`.
   Bearer token and an API token does not open the admin pages.
 - The **Log out** button in the navigation bar removes the cookie.
 
-## Deleting users (soft delete)
+## Deleting users
 
-Users are never removed from the database, because almost every table points to them (payments,
-subscriptions, points, buckets...). Deleting a user from the admin pages (`/users/{id}/delete`)
-only sets `users.deleted_at`:
+An account is deleted the same way from the admin pages (`/users/{id}/delete`) and by the user
+(`DELETE /api/users/me`):
 
-- every user query skips deleted users, so they disappear from the lists and details pages, cannot
-  sign in, and their access tokens stop working; their refresh tokens are revoked;
-- their buckets, with the files and folders, are hidden too, also from the members of their shared
-  buckets;
-- their history stays in the database;
+- the buckets the user owns are deleted for good, the shared ones too, with their folders,
+  files, members and invitations; the content of their files is then removed from MinIO, except
+  the objects other files still use (duplicates);
+- the user leaves the shared buckets of other users; the files they uploaded there stay, since
+  they belong to those buckets;
+- every refresh token is revoked; the user cannot sign in and their access tokens stop working;
+- the user itself is soft-deleted (`users.deleted_at` is set): the row stays, because payments,
+  subscriptions and points point to it, and every user query skips it;
 - email and username are unique among active users only (partial unique indexes), so they can be
   used by a new account;
-- an admin cannot delete their own account.
-
-Buckets, on the other hand, are deleted for good (hard delete) together with their folders, files,
-members and invitations.
+- an admin cannot delete their own account from the admin pages.
 
 ## Authentication API
 
@@ -380,6 +379,7 @@ free plan ends the active one, and the same limits apply, with the error shown i
 |--------|----------|------|----------|
 | GET | `/api/users/me/settings` | - | `200` `dedup_enabled`, `updated_at` |
 | PUT | `/api/users/me/settings` | `dedup_enabled` | `200` the new settings |
+| DELETE | `/api/users/me` | - | `204` the account is deleted (see [Deleting users](#deleting-users)) |
 
 Deduplication is off by default and applies per user, to the uploads confirmed after it is turned
 on:
