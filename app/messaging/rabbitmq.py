@@ -4,6 +4,7 @@ from contextlib import closing
 
 import pika
 from pika.adapters.blocking_connection import BlockingChannel
+from pika.exceptions import AMQPError
 from pika.exchange_type import ExchangeType
 from pydantic import BaseModel
 
@@ -14,6 +15,7 @@ from app.messaging.events import encode_event
 # Without these, a broker that does not answer would hold the request much longer.
 SOCKET_TIMEOUT_SECONDS = 3
 BLOCKED_TIMEOUT_SECONDS = 10
+BROKER_ERRORS = (AMQPError, OSError)
 
 
 def connect(settings: Settings) -> pika.BlockingConnection:
