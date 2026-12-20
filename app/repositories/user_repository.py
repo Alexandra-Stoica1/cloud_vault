@@ -30,6 +30,18 @@ class UserRepository:
             select(User.id).where(User.id == user_id).with_for_update(key_share=True)
         )
 
+    def lock_active_admins(self) -> list[uuid.UUID]:
+        """Locks the rows of the active administrators until the transaction ends and
+        returns their ids. Always in the same order, so two transactions cannot wait
+        for each other. A row deleted meanwhile is left out once its lock is free."""
+        stmt = (
+            select(User.id)
+            .where(User.is_admin.is_(True), User.deleted_at.is_(None))
+            .order_by(User.id)
+            .with_for_update(key_share=True)
+        )
+        return list(self.session.scalars(stmt))
+
     def get_by_email(self, email: str) -> User | None:
         return self.session.scalar(self._active().where(User.email == email))
 

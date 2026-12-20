@@ -237,7 +237,11 @@ An account is deleted the same way from the admin pages (`/users/{id}/delete`) a
   subscriptions and points point to it, and every user query skips it;
 - email and username are unique among active users only (partial unique indexes), so they can be
   used by a new account;
-- an admin cannot delete their own account from the admin pages.
+- an admin cannot delete their own account from the admin pages;
+- the last active administrator cannot be deleted, from the admin pages or with
+  `DELETE /api/users/me` (`400`), so somebody can always open the admin pages. The active
+  administrators are locked while an administrator is deleted, so two of them deleting each other
+  at the same time cannot both succeed.
 
 ## Authentication API
 
@@ -391,7 +395,7 @@ free plan ends the active one, and the same limits apply, with the error shown i
 |--------|----------|------|----------|
 | GET | `/api/users/me/settings` | - | `200` `dedup_enabled`, `updated_at` |
 | PUT | `/api/users/me/settings` | `dedup_enabled` | `200` the new settings |
-| DELETE | `/api/users/me` | - | `204` the account is deleted (see [Deleting users](#deleting-users)) |
+| DELETE | `/api/users/me` | - | `204` the account is deleted (see [Deleting users](#deleting-users)); `400` for the last active administrator |
 
 Deduplication is off by default and applies per user, to the uploads confirmed after it is turned
 on:
