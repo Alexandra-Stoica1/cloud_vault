@@ -91,6 +91,10 @@ class UserRepository:
         user.tier = tier
         self.session.flush()
 
+    def set_password_hash(self, user: User, password_hash: str) -> None:
+        user.password_hash = password_hash
+        self.session.flush()
+
     def update_settings(self, user: User, dedup_enabled: bool) -> UserSettings:
         """Every user gets a settings row when created; one is added if it is missing."""
         if user.settings is None:

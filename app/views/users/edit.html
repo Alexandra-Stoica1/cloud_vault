@@ -21,6 +21,17 @@
                required maxlength="255">
     </div>
 
+        <div class="mb-3">
+        <label class="form-label" for="new_password">New password</label>
+        <input class="form-control" id="new_password" name="new_password" type="password"
+               minlength="8" maxlength="128" autocomplete="new-password"
+               aria-describedby="new_password_help">
+        <div class="form-text" id="new_password_help">
+            Leave empty to keep the current password. A new password signs the user out of
+            every session.
+        </div>
+    </div>
+
     <div class="mb-3">
         <label class="form-label" for="tier">Tier</label>
         <select class="form-select" id="tier" name="tier" required>

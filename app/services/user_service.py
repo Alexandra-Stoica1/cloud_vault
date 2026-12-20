@@ -34,6 +34,13 @@ EMAIL_TAKEN = "A user with this email already exists."
 USERNAME_TAKEN = "A user with this username already exists."
 TIER_NOT_FOUND = "The selected tier does not exist."
 CANNOT_DELETE_SELF = "You cannot delete your own account."
+# The same limits as the API's registration (RegisterRequest).
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
+PASSWORD_LENGTH = (
+    f"The password must have between {PASSWORD_MIN_LENGTH} and "
+    f"{PASSWORD_MAX_LENGTH} characters."
+)
 
 # Database constraint name -> error raised when a concurrent request wins the race.
 CONSTRAINT_ERRORS: dict[str, tuple[type[ServiceError], str]] = {
@@ -97,6 +104,7 @@ class UserService:
         """Create a user with a unique referral code and the 1:1 rows every user needs.
         `tier` is the tier type, e.g. "free"."""
         email = email.lower()  # login looks e-mails up in lower case
+        self._check_password(password)
         self._check_unique(email, username)
         new_tier = self._get_tier(tier)
 
@@ -128,9 +136,15 @@ class UserService:
         tier: str,
         bio: str | None,
         email_verified: bool,
+        new_password: str | None = None,
     ) -> User:
+        """Admin pages: change the user's data. `new_password` None keeps the current
+        password. A new one signs the user out everywhere: their refresh tokens are
+        revoked, and their access tokens stop working when they expire."""
         user = self.get(user_id)
         email = email.lower()
+        if new_password is not None:
+            self._check_password(new_password)
         self._check_unique(email, username, exclude_id=user.id)
         new_tier = self._get_tier(tier)
 
@@ -147,11 +161,17 @@ class UserService:
                 bio=bio,
                 email_verified=email_verified,
             )
+            if new_password is not None:
+                self.users.set_password_hash(user, hash_password(new_password))
+                self.refresh_tokens.revoke_all_for_user(user.id)
             self.session.commit()
         except IntegrityError as error:
             self._raise_integrity_error(error)
         self.session.refresh(user)
-        logger.info("User %s updated", user.id)
+        if new_password is not None:
+            logger.info("User %s updated, with a new password", user.id)
+        else:
+            logger.info("User %s updated", user.id)
         return user
 
     def delete(
@@ -222,6 +242,11 @@ class UserService:
         existing = self.users.get_by_username(username)
         if existing is not None and existing.id != exclude_id:
             raise ConflictError(USERNAME_TAKEN)
+
+    @staticmethod
+    def _check_password(password: str) -> None:
+        if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+            raise BusinessRuleError(PASSWORD_LENGTH)
 
     def _get_tier(self, tier_type: str) -> Tier:
         tier = self.tiers.get_by_type(tier_type)
