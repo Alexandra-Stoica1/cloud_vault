@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 class Bucket(UUIDPrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, Base):
     """Storage container.
 
-    Personal buckets (is_shared = false) count toward the owner's tier quota:
-    used quota = SUM(used_bytes) over the owner's personal buckets.
+    Every bucket of the owner, personal or shared, counts toward the owner's tier quota:
+    used quota = SUM(used_bytes) over the owner's buckets.
     ``used_bytes`` is a denormalized counter maintained by the file service.
     """
 

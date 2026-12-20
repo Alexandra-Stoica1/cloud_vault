@@ -8,8 +8,8 @@ Main features:
 - **Tiers** (`free`, `standard`, `premium`) with a storage quota, a maximum file size and a
   maximum number of shared buckets; paid tiers are bought through 30-day subscriptions, and
   every payment is kept as a transaction.
-- **Personal and shared buckets**: personal buckets count toward the owner's quota; shared
-  buckets do not, and the plan limits how many of them a user can own.
+- **Personal and shared buckets**: every bucket counts toward its owner's quota, whoever uploads
+  the files; the plan also limits how many shared buckets a user can own.
 - **Folders and files**: folder trees inside a bucket. Files are uploaded by the browser straight
   to object storage (MinIO, S3-compatible) through presigned URLs and checked before they become
   available; the database keeps only the metadata.
@@ -313,8 +313,11 @@ Rules:
 - **Blocked types:** executables and scripts (`.exe`, `.dll`, `.bat`, `.ps1`, `.jar`, ...), by
   extension at the start and by content on confirm. A refused upload is removed.
 - **Size:** at most the plan's maximum file size and `MAX_UPLOAD_BYTES` (100 MB by default).
-- **Quota:** only personal buckets count. Uploads not confirmed yet keep their space for a day, so
-  parallel uploads cannot exceed the quota together.
+- **Quota:** every bucket of the owner counts, personal or shared. Uploads not confirmed yet keep
+  their space for a day, and the uploads of one owner are checked one at a time (the owner's row
+  is locked with `SELECT … FOR NO KEY UPDATE`), so parallel uploads cannot exceed the quota
+  together. An upload refused on confirm (wrong size, executable, name taken meanwhile) is removed
+  and frees its space at once.
 - **Expiry:** an upload not confirmed within a day can no longer be confirmed, and the MinIO
   lifecycle rule deletes its object.
 - **Download:** a presigned link valid for `DOWNLOAD_URL_EXPIRES_SECONDS` (300 by default) that
@@ -361,7 +364,7 @@ Changing the plan (`SubscriptionService.change_plan`, with the limits checked by
 - The previous subscription is closed (kept as history, `is_active = false`); its remaining days
   are not refunded. The same plan cannot be bought again while it is active (`409`): to extend it,
   the user buys it again after it ends.
-- **Limits:** a plan is refused (`400`) when the user already uses more storage in personal buckets
+- **Limits:** a plan is refused (`400`) when the user already uses more storage in their buckets
   (`used_bytes`) or owns more shared buckets than it allows. The message also says by how much the
   storage is over the limit, e.g. "You use 5 GB, which is 1 B more than the 5 GB of the 'free'
   plan."
@@ -607,8 +610,8 @@ database.
 
 | Rule | Points | When |
 |------|--------|------|
-| B1 `upload_document` | 10 | a PDF, DOCX or XLSX file, once for each content |
-| B2 `upload_media` | 3 | a JPG, PNG or MP4 file, once for each content |
+| B1 `upload_document` | 10 | a PDF, DOCX or XLSX file, once for each content, at most 5 uploads a day with B2 |
+| B2 `upload_media` | 3 | a JPG, PNG or MP4 file, once for each content, at most 5 uploads a day with B1 |
 | B3 `first_upload` | 50 | the first file ever |
 | B4 `daily_login` | 5 | the first sign-in of a day |
 | B5 `login_streak_7` | 25 | every 7 days in a row, on top of B4 |
