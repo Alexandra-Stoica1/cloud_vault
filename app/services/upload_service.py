@@ -23,6 +23,7 @@ from app.services.exceptions import (
     ConflictError,
     NotFoundError,
     PermissionDeniedError,
+    ServiceError,
 )
 from app.services.file_objects import build_file_key, build_upload_key
 from app.services.file_rules import (
@@ -247,11 +248,13 @@ class UploadService:
         detected = filetype.guess(self.storage.read_start(upload_key, SIGNATURE_BYTES))
         if detected is not None and detected.mime in BLOCKED_MIME_TYPES:
             self._reject_upload(file, upload_key, BLOCKED_TYPE)
+
+        # Another file with this name was confirmed since the upload started.
         if (
             self.files.get_ready_by_name(file.bucket_id, file.folder_id, file.filename)
             is not None
         ):
-            raise ConflictError(NAME_TAKEN)
+            self._reject_upload(file, upload_key, NAME_TAKEN, ConflictError)
 
         digest = hashlib.sha256()
         for chunk in self.storage.iter_chunks(upload_key):
@@ -341,11 +344,17 @@ class UploadService:
             raise NotFoundError(FILE_NOT_FOUND) from None
         return file
 
-    def _reject_upload(self, file: File, upload_key: str, message: str) -> NoReturn:
-        """The uploaded object breaks a rule: remove it and the pending file, so its space
-        is freed and the user starts the upload again."""
+    def _reject_upload(
+        self,
+        file: File,
+        upload_key: str,
+        message: str,
+        error: type[ServiceError] = BusinessRuleError,
+    ) -> NoReturn:
+        """The upload cannot be confirmed: remove its object and the pending file, so its
+        space is freed at once and the user starts the upload again."""
         self.storage.delete(upload_key)
         self.files.delete(file)
         self.session.commit()
         logger.warning("Upload of file %s rejected: %s", file.id, message)
-        raise BusinessRuleError(message)
+        raise error(message)
