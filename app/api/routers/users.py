@@ -99,6 +99,7 @@ def edit_post(
     tier: str = Form(...),
     bio: str = Form(""),
     email_verified: bool = Form(False),
+    new_password: str = Form(""),
 ):
     users.get(user_id)  # 404 before showing the form again
     model = UserViewModel(
@@ -117,6 +118,8 @@ def edit_post(
             tier=model.tier,
             bio=model.bio,
             email_verified=model.email_verified,
+            # Left empty: the password stays the same. Not stripped: spaces may be part of it.
+            new_password=new_password or None,
         )
     except ServiceError as error:
         return render_form(request, tiers, "users/edit.html", model, error.message)

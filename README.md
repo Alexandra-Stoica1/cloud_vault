@@ -217,6 +217,10 @@ not administrators get `403`.
 - Admin sessions and API access tokens are not interchangeable: the cookie does not work as a
   Bearer token and an API token does not open the admin pages.
 - The **Log out** button in the navigation bar removes the cookie.
+- **Passwords:** a new user's password must have 8 to 128 characters, as in the API. The edit form
+  has an optional **New password** field: left empty, the password stays the same; filled in, it
+  replaces the password and revokes the user's refresh tokens, so they are signed out everywhere
+  once their access token (15 minutes) expires.
 
 ## Deleting users
 
