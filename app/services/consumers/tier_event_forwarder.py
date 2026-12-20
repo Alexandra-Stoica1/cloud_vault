@@ -3,8 +3,9 @@ from app.messaging import TIER_EVENTS_EXCHANGE, EventBroadcasterProtocol
 
 
 class TierEventForwarder:
-    """Sends the event on to every running instance of the API, this one included, so
-    each of them clears its own cached plans (see TierCacheConsumer)."""
+    """Sends the event on to every running instance of the API, so each of them clears
+    its own cached plans (see TierCacheConsumer). This instance has already cleared its
+    own in the request."""
 
     execution_priority = 0
 

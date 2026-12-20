@@ -482,9 +482,10 @@ cache.
   session.
 - **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
   database and cached. Hits and misses are logged at `DEBUG`.
-- **Invalidation:** every create, update or delete of a plan publishes an event, which reaches every
-  instance through RabbitMQ. There, `TierCacheConsumer` removes all keys starting with `tiers:`, so
-  the next read sees the change (see [Broadcast events](#broadcast-events)).
+- **Invalidation:** every create, update or delete of a plan publishes an event. `TierCacheConsumer`
+  removes all keys starting with `tiers:` right away in the instance that made the change, and the
+  event reaches the other instances through RabbitMQ, where the same consumer clears theirs (see
+  [Broadcast events](#broadcast-events)).
 - **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
   the number of entries (1024 by default).
 - **Limits:** the cache lives in the process memory. A restart empties it, and every instance has
@@ -596,11 +597,12 @@ copies each message to every queue bound to it.
   listens in a background thread, through an exclusive queue named by the broker and deleted when
   the instance stops.
 - **Handling:** `TierCacheConsumer` clears the cached plans of that instance. The instance that made
-  the change gets the event in the same way.
+  the change has already cleared its own in the request, so the event only clears it again.
 - **Delivery:** at most once, without acknowledgements. An instance that is not connected misses the
   event, so it clears its cached plans each time it (re)connects.
-- **RabbitMQ down:** the API still starts and the plan is still saved, but cached plans may be old
-  until the connection is back or the entries expire.
+- **RabbitMQ down:** the API still starts and the plan is still saved. The instance that made the
+  change shows it at once; the others may show old plans until the connection is back or their
+  entries expire.
 
 ## Points
 

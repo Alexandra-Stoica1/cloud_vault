@@ -201,8 +201,9 @@ PointsRepositoryDep = Annotated[
 
 
 # Events: which consumers handle each event. Created for every request, like the
-# services, so the consumers share the request's session. TierCacheConsumer is not here:
-# it gets the events through RabbitMQ (create_tier_event_subscriber).
+# services, so the consumers share the request's session. TierCacheConsumer is here for
+# this instance, and also gets the events through RabbitMQ (create_tier_event_subscriber)
+# for the changes made through the other instances.
 
 
 def get_points_service(
@@ -216,6 +217,7 @@ PointsServiceDep = Annotated[PointsService, Depends(get_points_service)]
 
 def get_consumer_service(
     session: DbSession,
+    cache: CacheDep,
     broadcaster: EventBroadcasterDep,
     audit_logs: AuditLogRepositoryDep,
     users: UserRepositoryDep,
@@ -223,6 +225,8 @@ def get_consumer_service(
     points: PointsServiceDep,
 ) -> ConsumerServiceProtocol:
     tier_consumers = [
+        # Right away, without waiting for RabbitMQ, which may be down.
+        TierCacheConsumer(cache),
         TierEventForwarder(broadcaster),
         TierAuditConsumer(session, audit_logs),
     ]
