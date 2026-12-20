@@ -66,9 +66,10 @@ class BucketRepository:
         return self.session.scalar(folders) or 0, self.session.scalar(files) or 0
 
     def used_bytes_by_owner(self, owner_id: uuid.UUID) -> int:
-        """Storage counted toward the owner's quota: the sum over their personal buckets."""
+        """Storage counted toward the owner's quota: the sum over every bucket they own,
+        personal and shared."""
         stmt = select(func.coalesce(func.sum(Bucket.used_bytes), 0)).where(
-            Bucket.owner_id == owner_id, Bucket.is_shared.is_(False)
+            Bucket.owner_id == owner_id
         )
         return self.session.scalar(stmt) or 0
 
@@ -78,6 +79,15 @@ class BucketRepository:
             update(Bucket)
             .where(Bucket.id == bucket_id)
             .values(used_bytes=Bucket.used_bytes + size_bytes)
+        )
+
+    def lock(self, bucket_id: uuid.UUID) -> None:
+        """Locks the bucket's row until the transaction ends (SELECT ... FOR NO KEY
+        UPDATE). NO KEY: folders and files can still be added to the bucket meanwhile."""
+        self.session.execute(
+            select(Bucket.id)
+            .where(Bucket.id == bucket_id)
+            .with_for_update(key_share=True)
         )
 
     def add(

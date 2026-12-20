@@ -127,8 +127,9 @@ objects itself, in the request.
 
 The plan is still saved and the audit entry is still written, because a failing consumer does not
 stop the others. The e-mails for that change are not sent, since their commands never reached the
-queue, and the instances may show the old plan until they reconnect or their entries expire. The
-objects of deleted files are removed directly by the API instead of through the queue.
+queue. The instance that made the change clears its cached plans at once; the other instances may
+show the old plan until they reconnect or their entries expire. The objects of deleted files are
+removed directly by the API instead of through the queue.
 
 A *transactional outbox* would remove this limitation: the commands would be saved in the database, in
 the same transaction as the plan, and sent to the broker afterwards.

@@ -7,7 +7,7 @@ from app.models import Subscription, Tier
 class CurrentPlan:
     tier: Tier
     subscription: Subscription | None  # None on the free plan
-    used_bytes: int  # personal buckets: the storage that counts toward the limit
+    used_bytes: int  # every bucket the user owns
     shared_buckets: int
     # The plan's limits plus the rewards bought with points.
     storage_limit_bytes: int

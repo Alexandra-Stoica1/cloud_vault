@@ -32,6 +32,10 @@ class PointsRepositoryProtocol(Protocol):
         metadata: dict[str, Any] | None = None,
     ) -> bool: ...
 
+    def count_bonuses_since(
+        self, user_id: uuid.UUID, rule_ids: Collection[str], since: datetime
+    ) -> int: ...
+
     def add_bonus(
         self,
         account: PointsAccount,

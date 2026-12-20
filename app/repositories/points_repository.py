@@ -3,7 +3,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -71,6 +71,21 @@ class PointsRepository:
         if metadata:
             stmt = stmt.where(BonusEvent.metadata_.contains(metadata))
         return self.session.scalar(stmt.limit(1)) is not None
+
+    def count_bonuses_since(
+        self, user_id: uuid.UUID, rule_ids: Collection[str], since: datetime
+    ) -> int:
+        """How many bonuses of these rules the user got since `since`."""
+        stmt = (
+            select(func.count())
+            .select_from(BonusEvent)
+            .where(
+                BonusEvent.user_id == user_id,
+                BonusEvent.event_type.in_(rule_ids),
+                BonusEvent.created_at >= since,
+            )
+        )
+        return self.session.scalar(stmt) or 0
 
     def add_bonus(
         self,

@@ -27,6 +27,8 @@ class BucketRepositoryProtocol(Protocol):
 
     def add_used_bytes(self, bucket_id: uuid.UUID, size_bytes: int) -> None: ...
 
+    def lock(self, bucket_id: uuid.UUID) -> None: ...
+
     def add(
         self,
         name: str,

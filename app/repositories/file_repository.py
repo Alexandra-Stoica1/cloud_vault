@@ -87,14 +87,13 @@ class FileRepository:
         return self.session.scalars(stmt).first()
 
     def pending_bytes_by_owner(self, owner_id: uuid.UUID, since: datetime) -> int:
-        """Size of the uploads started after `since` and not confirmed yet, in the owner's
-        personal buckets: space they may still take from the owner's quota."""
+        """Size of the uploads started after `since` and not confirmed yet, in every bucket
+        of the owner: space they may still take from the owner's quota."""
         stmt = (
             select(func.coalesce(func.sum(File.size_bytes), 0))
             .join(File.bucket)
             .where(
                 Bucket.owner_id == owner_id,
-                Bucket.is_shared.is_(False),
                 File.status == FileStatus.PENDING,
                 File.created_at >= since,
             )

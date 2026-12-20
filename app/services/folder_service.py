@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import NoReturn
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InvalidRequestError
 
 from app.models import FileStatus, Folder
 from app.repositories.interfaces import (
@@ -99,8 +99,13 @@ class FolderService:
         name: str,
         parent_id: uuid.UUID | None,
     ) -> Folder:
-        """Rename and/or move the folder (parent_id None = bucket root)."""
+        """Rename and/or move the folder (parent_id None = bucket root).
+
+        The bucket is locked first (see _lock_bucket): two moves at the same time (A into
+        B, B into A) could otherwise both pass the check and make a cycle, and a move
+        back to the old parent, compared with the parent read before, would be lost."""
         folder = self._get_editable(folder_id, user_id)
+        self._lock_bucket(folder)
         if parent_id != folder.parent_id:
             new_parent = self._check_parent(folder.bucket_id, parent_id)
             self._check_not_inside(folder, new_parent)
@@ -117,8 +122,13 @@ class FolderService:
     def delete(self, folder_id: uuid.UUID, user_id: uuid.UUID) -> None:
         """Delete the folder with its subfolders and every file in them, content
         included. If the folder holds files of other users, only the bucket owner may
-        delete it."""
+        delete it.
+
+        The bucket is locked first (see _lock_bucket), so a folder moved into the
+        subtree meanwhile is either moved before the subtree is read, and its files are
+        checked, or waits for the delete and then finds its new parent gone."""
         folder = self._get_editable(folder_id, user_id)
+        self._lock_bucket(folder)
         bucket_id = folder.bucket_id
         files = self.files.get_in_folders(self._subtree_ids(folder))
         if user_id != folder.bucket.owner_id and any(
@@ -142,6 +152,17 @@ class FolderService:
             len(files),
             user_id,
         )
+
+    def _lock_bucket(self, folder: Folder) -> None:
+        """Locks the folder's bucket until the commit, so the changes to the folders of
+        one bucket (rename, move, delete) run one after the other, then reads the folder
+        again as the previous change saved it. 404 if that change deleted it."""
+        self.buckets.lock(folder.bucket_id)
+        try:
+            self.session.refresh(folder)
+        except InvalidRequestError:
+            # refresh raises when the row is gone: deleted after _get_editable read it.
+            raise NotFoundError(FOLDER_NOT_FOUND) from None
 
     def _subtree_ids(self, folder: Folder) -> list[uuid.UUID]:
         """The folder and all its subfolders, found among the folders of its bucket."""

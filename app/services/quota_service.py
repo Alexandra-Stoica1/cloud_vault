@@ -7,6 +7,7 @@ from app.repositories.interfaces import (
     BucketRepositoryProtocol,
     FileRepositoryProtocol,
     PointsRepositoryProtocol,
+    UserRepositoryProtocol,
 )
 from app.services.exceptions import BusinessRuleError
 from app.services.file_rules import PENDING_UPLOAD_TTL
@@ -19,14 +20,16 @@ class QuotaService:
         buckets: BucketRepositoryProtocol,
         files: FileRepositoryProtocol,
         points: PointsRepositoryProtocol,
+        users: UserRepositoryProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.buckets = buckets
         self.files = files
         self.points = points
+        self.users = users
 
     def storage_limit(self, user: User, tier: Tier | None = None) -> int:
-        """Bytes the personal buckets may hold: the plan's storage plus the storage
+        """Bytes the buckets the user owns may hold: the plan's storage plus the storage
         rewards that did not expire. `tier` replaces the user's plan, to check a plan
         change."""
         tier = tier if tier is not None else user.tier
@@ -55,20 +58,23 @@ class QuotaService:
         return len(rewards)
 
     def used_bytes(self, user_id: uuid.UUID) -> int:
-        """Storage that counts toward the limit: the confirmed files of the personal
-        buckets. Shared buckets do not count."""
+        """Storage that counts toward the limit: the confirmed files of every bucket the
+        user owns, personal and shared."""
         return self.buckets.used_bytes_by_owner(user_id)
 
     def shared_buckets(self, user_id: uuid.UUID) -> int:
         return self.buckets.count_shared_by_owner(user_id)
 
     def check_upload(self, bucket: Bucket, size_bytes: int) -> None:
-        """A new file must fit in the owner's storage. Only personal buckets count, and
-        uploads not confirmed yet keep their space, so parallel uploads cannot exceed
-        the limit together."""
-        if bucket.is_shared:
-            return
+        """A new file must fit in the owner's storage. Personal and shared buckets count
+        the same, whoever uploads the file, and uploads not confirmed yet keep their
+        space.
+
+        The owner's row stays locked until the caller commits the pending file, so
+        parallel uploads are checked one after the other and cannot exceed the limit
+        together."""
         owner = bucket.owner
+        self.users.lock(owner.id)
         limit = self.storage_limit(owner)
         since = datetime.now(UTC) - PENDING_UPLOAD_TTL
         used = self.used_bytes(owner.id) + self.files.pending_bytes_by_owner(

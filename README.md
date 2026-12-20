@@ -8,8 +8,8 @@ Main features:
 - **Tiers** (`free`, `standard`, `premium`) with a storage quota, a maximum file size and a
   maximum number of shared buckets; paid tiers are bought through 30-day subscriptions, and
   every payment is kept as a transaction.
-- **Personal and shared buckets**: personal buckets count toward the owner's quota; shared
-  buckets do not, and the plan limits how many of them a user can own.
+- **Personal and shared buckets**: every bucket counts toward its owner's quota, whoever uploads
+  the files; the plan also limits how many shared buckets a user can own.
 - **Folders and files**: folder trees inside a bucket. Files are uploaded by the browser straight
   to object storage (MinIO, S3-compatible) through presigned URLs and checked before they become
   available; the database keeps only the metadata.
@@ -273,8 +273,8 @@ change or delete a folder. `parent_id: null` means the bucket root.
 |--------|----------|------|----------|
 | GET | `/api/buckets/{id}/folders` | - | `200` all folders of the bucket (flat list, build the tree with `parent_id`), `404` without access |
 | POST | `/api/buckets/{id}/folders` | `name`, `parent_id` | `201` folder, `404` unknown parent, `409` name taken on that level |
-| PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `409` name taken |
-| DELETE | `/api/folders/{id}` | - | `204`, `403`; also deletes the subfolders and the files in them |
+| PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `404` folder deleted meanwhile, `409` name taken. The renames, moves and deletes of one bucket's folders run one at a time, so two moves cannot make a cycle or undo each other unnoticed |
+| DELETE | `/api/folders/{id}` | - | `204`, `403`, `404` folder deleted meanwhile; also deletes the subfolders and the files in them. Waits for the other folder changes of the bucket, so a folder moved into the subtree meanwhile is checked too |
 
 Folder names are unique on each level, cannot be `.` or `..` and cannot contain `/` or `\`.
 A folder that holds files of other users can be deleted only by the bucket owner.
@@ -313,8 +313,11 @@ Rules:
 - **Blocked types:** executables and scripts (`.exe`, `.dll`, `.bat`, `.ps1`, `.jar`, ...), by
   extension at the start and by content on confirm. A refused upload is removed.
 - **Size:** at most the plan's maximum file size and `MAX_UPLOAD_BYTES` (100 MB by default).
-- **Quota:** only personal buckets count. Uploads not confirmed yet keep their space for a day, so
-  parallel uploads cannot exceed the quota together.
+- **Quota:** every bucket of the owner counts, personal or shared. Uploads not confirmed yet keep
+  their space for a day, and the uploads of one owner are checked one at a time (the owner's row
+  is locked with `SELECT … FOR NO KEY UPDATE`), so parallel uploads cannot exceed the quota
+  together. An upload refused on confirm (wrong size, executable, name taken meanwhile) is removed
+  and frees its space at once.
 - **Expiry:** an upload not confirmed within a day can no longer be confirmed, and the MinIO
   lifecycle rule deletes its object.
 - **Download:** a presigned link valid for `DOWNLOAD_URL_EXPIRES_SECONDS` (300 by default) that
@@ -361,7 +364,7 @@ Changing the plan (`SubscriptionService.change_plan`, with the limits checked by
 - The previous subscription is closed (kept as history, `is_active = false`); its remaining days
   are not refunded. The same plan cannot be bought again while it is active (`409`): to extend it,
   the user buys it again after it ends.
-- **Limits:** a plan is refused (`400`) when the user already uses more storage in personal buckets
+- **Limits:** a plan is refused (`400`) when the user already uses more storage in their buckets
   (`used_bytes`) or owns more shared buckets than it allows. The message also says by how much the
   storage is over the limit, e.g. "You use 5 GB, which is 1 B more than the 5 GB of the 'free'
   plan."
@@ -479,9 +482,10 @@ cache.
   session.
 - **Reads:** a cached copy is returned when there is one; otherwise the plans are loaded from the
   database and cached. Hits and misses are logged at `DEBUG`.
-- **Invalidation:** every create, update or delete of a plan publishes an event, which reaches every
-  instance through RabbitMQ. There, `TierCacheConsumer` removes all keys starting with `tiers:`, so
-  the next read sees the change (see [Broadcast events](#broadcast-events)).
+- **Invalidation:** every create, update or delete of a plan publishes an event. `TierCacheConsumer`
+  removes all keys starting with `tiers:` right away in the instance that made the change, and the
+  event reaches the other instances through RabbitMQ, where the same consumer clears theirs (see
+  [Broadcast events](#broadcast-events)).
 - **Settings:** entries expire after `CACHE_TTL_SECONDS` (300 by default); `CACHE_MAX_SIZE` limits
   the number of entries (1024 by default).
 - **Limits:** the cache lives in the process memory. A restart empties it, and every instance has
@@ -593,11 +597,12 @@ copies each message to every queue bound to it.
   listens in a background thread, through an exclusive queue named by the broker and deleted when
   the instance stops.
 - **Handling:** `TierCacheConsumer` clears the cached plans of that instance. The instance that made
-  the change gets the event in the same way.
+  the change has already cleared its own in the request, so the event only clears it again.
 - **Delivery:** at most once, without acknowledgements. An instance that is not connected misses the
   event, so it clears its cached plans each time it (re)connects.
-- **RabbitMQ down:** the API still starts and the plan is still saved, but cached plans may be old
-  until the connection is back or the entries expire.
+- **RabbitMQ down:** the API still starts and the plan is still saved. The instance that made the
+  change shows it at once; the others may show old plans until the connection is back or their
+  entries expire.
 
 ## Points
 
@@ -607,8 +612,8 @@ database.
 
 | Rule | Points | When |
 |------|--------|------|
-| B1 `upload_document` | 10 | a PDF, DOCX or XLSX file, once for each content |
-| B2 `upload_media` | 3 | a JPG, PNG or MP4 file, once for each content |
+| B1 `upload_document` | 10 | a PDF, DOCX or XLSX file, once for each content, at most 5 uploads a day with B2 |
+| B2 `upload_media` | 3 | a JPG, PNG or MP4 file, once for each content, at most 5 uploads a day with B1 |
 | B3 `first_upload` | 50 | the first file ever |
 | B4 `daily_login` | 5 | the first sign-in of a day |
 | B5 `login_streak_7` | 25 | every 7 days in a row, on top of B4 |

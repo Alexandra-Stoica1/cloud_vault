@@ -22,6 +22,14 @@ class UserRepository:
     def get_by_id(self, user_id: uuid.UUID) -> User | None:
         return self.session.scalar(self._active().where(User.id == user_id))
 
+    def lock(self, user_id: uuid.UUID) -> None:
+        """Locks the user's row until the transaction ends (SELECT ... FOR NO KEY
+        UPDATE). NO KEY: rows that only point to the user, such as new files, can still
+        be inserted meanwhile."""
+        self.session.execute(
+            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        )
+
     def get_by_email(self, email: str) -> User | None:
         return self.session.scalar(self._active().where(User.email == email))
 

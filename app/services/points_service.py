@@ -2,7 +2,7 @@ import logging
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -33,6 +33,7 @@ DOCUMENT_TYPES = frozenset(
 )
 MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "video/mp4"})
 UPLOAD_RULES = (BonusRuleId.UPLOAD_DOCUMENT, BonusRuleId.UPLOAD_MEDIA)
+DAILY_UPLOAD_BONUSES = 5
 REWARD_NOT_FOUND = "The selected reward does not exist."
 REWARD_NOT_AVAILABLE = "This reward cannot be redeemed yet."
 UNLIMITED_SHARED_BUCKETS = "Your plan already allows any number of shared buckets."
@@ -82,8 +83,8 @@ class PointsService:
         content_hash: str,
     ) -> int:
         """B3 for the user's first file. B1 or B2 for a document or a media file, once
-        for each content: a duplicate, or a file deleted and uploaded again, gets
-        nothing. Returns the points awarded."""
+        for each content and at most DAILY_UPLOAD_BONUSES times a day: a duplicate, or a
+        file deleted and uploaded again, gets nothing. Returns the points awarded."""
         awarded = 0
         file = {"file_id": str(file_id)}
         with self._transaction(user_id):
@@ -91,8 +92,10 @@ class PointsService:
                 awarded += self._award(user_id, BonusRuleId.FIRST_UPLOAD, file)
             rule = upload_rule(mime_type)
             content = {"content_hash": content_hash}
-            if rule is not None and not self.points.has_bonus(
-                user_id, UPLOAD_RULES, content
+            if (
+                rule is not None
+                and not self.points.has_bonus(user_id, UPLOAD_RULES, content)
+                and self._upload_bonuses_today(user_id) < DAILY_UPLOAD_BONUSES
             ):
                 awarded += self._award(user_id, rule, file | content)
         return awarded
@@ -234,6 +237,13 @@ class PointsService:
         metadata: dict[str, Any] | None = None,
     ) -> int:
         return self.award(user_id, rule_id, metadata).points_earned
+
+    def _upload_bonuses_today(self, user_id: uuid.UUID) -> int:
+        """B1 and B2 bonuses the user got today. Counted with the points account locked
+        (_transaction), so parallel uploads cannot pass the daily limit together."""
+        day = datetime.now(UTC).astimezone(DAY_TIME_ZONE).date()
+        since = datetime.combine(day, time.min, tzinfo=DAY_TIME_ZONE)
+        return self.points.count_bonuses_since(user_id, UPLOAD_RULES, since)
 
     @contextmanager
     def _transaction(self, user_id: uuid.UUID) -> Generator[None]:

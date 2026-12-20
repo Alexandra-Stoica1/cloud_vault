@@ -5,7 +5,7 @@ from app.models import RedemptionRuleId
 
 GB = 1024**3
 
-# More storage for the personal buckets while the reward lasts.
+# More storage for the buckets the user owns while the reward lasts.
 STORAGE_REWARD_BYTES = {
     RedemptionRuleId.STORAGE_5GB: 5 * GB,
     RedemptionRuleId.STORAGE_20GB: 20 * GB,
