@@ -34,6 +34,7 @@ EMAIL_TAKEN = "A user with this email already exists."
 USERNAME_TAKEN = "A user with this username already exists."
 TIER_NOT_FOUND = "The selected tier does not exist."
 CANNOT_DELETE_SELF = "You cannot delete your own account."
+LAST_ADMIN = "This is the only administrator, so the account cannot be deleted."
 # The same limits as the API's registration (RegisterRequest).
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
@@ -217,7 +218,9 @@ class UserService:
         The buckets the user owns are deleted, with their files also removed from MinIO.
         The user leaves other shared buckets, where their files stay. Every session is
         revoked and the user is soft-deleted, so their history is kept.
+        The last active administrator cannot be deleted (see _check_not_last_admin).
         """
+        self._check_not_last_admin(user)
         owned = self.buckets.get_by_owner(user.id)
         # Read before the delete: the database removes the file rows with the buckets.
         keys = [
@@ -232,6 +235,19 @@ class UserService:
         self.users.soft_delete(user)
         self.session.commit()
         self.objects.remove_unused(keys)
+
+    def _check_not_last_admin(self, user: User) -> None:
+        """At least one administrator must stay, or nobody could open the admin pages.
+        The active administrators are locked until the commit, so two of them deleting
+        each other at the same time are handled one after the other: the second one sees
+        the first delete and is refused."""
+        if not user.is_admin:
+            return
+        admin_ids = self.users.lock_active_admins()
+        if user.id not in admin_ids:
+            raise NotFoundError(USER_NOT_FOUND)  # deleted while waiting for the lock
+        if len(admin_ids) == 1:
+            raise BusinessRuleError(LAST_ADMIN)
 
     def _check_unique(
         self, email: str, username: str, exclude_id: uuid.UUID | None = None

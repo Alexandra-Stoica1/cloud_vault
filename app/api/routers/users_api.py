@@ -29,5 +29,6 @@ def update_my_settings(
 def delete_my_account(users: UserServiceDep, user: CurrentUser) -> None:
     """Delete the signed-in user's account, as the admin pages do: the buckets they
     own are deleted with their files, they leave the other shared buckets, every
-    session is revoked and the account is soft-deleted."""
+    session is revoked and the account is soft-deleted. 400 for the last active
+    administrator."""
     users.delete_own_account(user)
