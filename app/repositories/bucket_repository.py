@@ -66,9 +66,10 @@ class BucketRepository:
         return self.session.scalar(folders) or 0, self.session.scalar(files) or 0
 
     def used_bytes_by_owner(self, owner_id: uuid.UUID) -> int:
-        """Storage counted toward the owner's quota: the sum over their personal buckets."""
+        """Storage counted toward the owner's quota: the sum over every bucket they own,
+        personal and shared."""
         stmt = select(func.coalesce(func.sum(Bucket.used_bytes), 0)).where(
-            Bucket.owner_id == owner_id, Bucket.is_shared.is_(False)
+            Bucket.owner_id == owner_id
         )
         return self.session.scalar(stmt) or 0
 
