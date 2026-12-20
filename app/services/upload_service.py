@@ -96,12 +96,14 @@ class UploadService:
     ) -> StartedUpload:
         """Step 1 of an upload: save the file as pending and sign the form the browser
         uploads it with. The upload is checked, and the file becomes ready, on confirm."""
-        bucket = self.bucket_service.get_accessible(bucket_id, user.id)
-        self._check_new_file(bucket, user, filename, size_bytes, folder_id)
-
         # Signing works without MinIO, so check it first: when it is down the browser
         # could not upload anyway, and the pending file would keep its space for a day.
+        # It comes before the quota check, which locks the owner until the commit: a slow
+        # MinIO must not keep the owner's other uploads waiting.
         self.storage.check_available()
+
+        bucket = self.bucket_service.get_accessible(bucket_id, user.id)
+        self._check_new_file(bucket, user, filename, size_bytes, folder_id)
 
         file_id = uuid.uuid4()
         content_type = content_type or DEFAULT_CONTENT_TYPE

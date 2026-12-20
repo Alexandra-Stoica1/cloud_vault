@@ -273,8 +273,8 @@ change or delete a folder. `parent_id: null` means the bucket root.
 |--------|----------|------|----------|
 | GET | `/api/buckets/{id}/folders` | - | `200` all folders of the bucket (flat list, build the tree with `parent_id`), `404` without access |
 | POST | `/api/buckets/{id}/folders` | `name`, `parent_id` | `201` folder, `404` unknown parent, `409` name taken on that level |
-| PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `409` name taken. The moves of one bucket run one at a time, so two moves cannot make a cycle |
-| DELETE | `/api/folders/{id}` | - | `204`, `403`; also deletes the subfolders and the files in them |
+| PUT | `/api/folders/{id}` | `name`, `parent_id` | `200` folder (renamed and/or moved), `400` move into its own subfolders, `403`, `404` folder deleted meanwhile, `409` name taken. The renames, moves and deletes of one bucket's folders run one at a time, so two moves cannot make a cycle or undo each other unnoticed |
+| DELETE | `/api/folders/{id}` | - | `204`, `403`, `404` folder deleted meanwhile; also deletes the subfolders and the files in them. Waits for the other folder changes of the bucket, so a folder moved into the subtree meanwhile is checked too |
 
 Folder names are unique on each level, cannot be `.` or `..` and cannot contain `/` or `\`.
 A folder that holds files of other users can be deleted only by the bucket owner.
