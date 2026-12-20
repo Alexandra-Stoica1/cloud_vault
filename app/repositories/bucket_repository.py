@@ -81,6 +81,15 @@ class BucketRepository:
             .values(used_bytes=Bucket.used_bytes + size_bytes)
         )
 
+    def lock(self, bucket_id: uuid.UUID) -> None:
+        """Locks the bucket's row until the transaction ends (SELECT ... FOR NO KEY
+        UPDATE). NO KEY: folders and files can still be added to the bucket meanwhile."""
+        self.session.execute(
+            select(Bucket.id)
+            .where(Bucket.id == bucket_id)
+            .with_for_update(key_share=True)
+        )
+
     def add(
         self,
         name: str,

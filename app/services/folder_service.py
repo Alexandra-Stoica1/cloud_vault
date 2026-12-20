@@ -99,9 +99,14 @@ class FolderService:
         name: str,
         parent_id: uuid.UUID | None,
     ) -> Folder:
-        """Rename and/or move the folder (parent_id None = bucket root)."""
+        """Rename and/or move the folder (parent_id None = bucket root).
+
+        A move locks the bucket until the commit, so the moves of one bucket run one
+        after the other. The lock comes before the parents are read, so they are read
+        as the previous move saved them."""
         folder = self._get_editable(folder_id, user_id)
         if parent_id != folder.parent_id:
+            self.buckets.lock(folder.bucket_id)
             new_parent = self._check_parent(folder.bucket_id, parent_id)
             self._check_not_inside(folder, new_parent)
         self._check_name_free(folder.bucket_id, parent_id, name, exclude_id=folder.id)
