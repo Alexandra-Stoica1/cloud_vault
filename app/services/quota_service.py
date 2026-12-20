@@ -7,6 +7,7 @@ from app.repositories.interfaces import (
     BucketRepositoryProtocol,
     FileRepositoryProtocol,
     PointsRepositoryProtocol,
+    UserRepositoryProtocol,
 )
 from app.services.exceptions import BusinessRuleError
 from app.services.file_rules import PENDING_UPLOAD_TTL
@@ -19,11 +20,13 @@ class QuotaService:
         buckets: BucketRepositoryProtocol,
         files: FileRepositoryProtocol,
         points: PointsRepositoryProtocol,
+        users: UserRepositoryProtocol,
     ) -> None:
         """The dependencies are injected by the container (app/api/container.py)."""
         self.buckets = buckets
         self.files = files
         self.points = points
+        self.users = users
 
     def storage_limit(self, user: User, tier: Tier | None = None) -> int:
         """Bytes the buckets the user owns may hold: the plan's storage plus the storage
@@ -65,8 +68,13 @@ class QuotaService:
     def check_upload(self, bucket: Bucket, size_bytes: int) -> None:
         """A new file must fit in the owner's storage. Personal and shared buckets count
         the same, whoever uploads the file, and uploads not confirmed yet keep their
-        space."""
+        space.
+
+        The owner's row stays locked until the caller commits the pending file, so
+        parallel uploads are checked one after the other and cannot exceed the limit
+        together."""
         owner = bucket.owner
+        self.users.lock(owner.id)
         limit = self.storage_limit(owner)
         since = datetime.now(UTC) - PENDING_UPLOAD_TTL
         used = self.used_bytes(owner.id) + self.files.pending_bytes_by_owner(

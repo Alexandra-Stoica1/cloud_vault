@@ -255,8 +255,9 @@ def get_quota_service(
     buckets: BucketRepositoryDep,
     files: FileRepositoryDep,
     points: PointsRepositoryDep,
+    users: UserRepositoryDep,
 ) -> QuotaService:
-    return QuotaService(buckets, files, points)
+    return QuotaService(buckets, files, points, users)
 
 
 QuotaServiceDep = Annotated[QuotaService, Depends(get_quota_service)]
